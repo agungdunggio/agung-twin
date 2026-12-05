@@ -108,6 +108,7 @@ describe('BotOrchestrator post-pause catch-up', () => {
   let markAsReadCalls: Array<{ chatId: string; ids: string[] }>;
   let setTypingCalls: Array<{ chatId: string; isTyping: boolean }>;
   let sendTextCalls: Array<{ chatId: string; text: string }>;
+  let sendTextMock: ReturnType<typeof vi.fn<(chatId: string, text: string, options?: { quotedMessageId?: string }) => Promise<string>>>;
   let ownerAlerts: string[];
   let generateReplyMock: ReturnType<typeof vi.fn<(input: ReplyGenerationInput) => Promise<ReplyDecision>>>;
 
@@ -127,6 +128,10 @@ describe('BotOrchestrator post-pause catch-up', () => {
     markAsReadCalls = [];
     setTypingCalls = [];
     sendTextCalls = [];
+    sendTextMock = vi.fn(async (chatId: string, text: string) => {
+      sendTextCalls.push({ chatId, text });
+      return `sent-${sendTextCalls.length}`;
+    });
     ownerAlerts = [];
     handlers = {};
 
@@ -140,10 +145,7 @@ describe('BotOrchestrator post-pause catch-up', () => {
       setTyping: async (chatId, isTyping) => {
         setTypingCalls.push({ chatId, isTyping });
       },
-      sendText: async (chatId, text) => {
-        sendTextCalls.push({ chatId, text });
-        return `sent-${sendTextCalls.length}`;
-      },
+      sendText: (chatId, text, options) => sendTextMock(chatId, text, options),
       sendOwnerAlert: async (text) => {
         ownerAlerts.push(text);
       },
@@ -353,5 +355,54 @@ describe('BotOrchestrator post-pause catch-up', () => {
     orchestrator.shutdown();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(generateReplyMock).not.toHaveBeenCalled();
+  });
+
+  it('suppresses quoted replies when batch has a single message even if AI returns replyTo: [1]', async () => {
+    generateReplyMock.mockResolvedValueOnce({
+      action: 'reply',
+      bubbles: ['udah barusan', 'lu sendiri?'],
+      replyTo: [1, 1],
+      newMemories: [],
+    });
+
+    await orchestrator.processBatch(CHAT_A, [makeIncoming('m1', 'udah makan?', CHAT_A)]);
+
+    expect(sendTextMock).toHaveBeenCalledTimes(2);
+    expect(sendTextMock).toHaveBeenNthCalledWith(1, CHAT_A, 'udah barusan', undefined);
+    expect(sendTextMock).toHaveBeenNthCalledWith(2, CHAT_A, 'lu sendiri?', undefined);
+
+    const recent = await repo.getRecentMessages('contact-a', 10);
+    expect(recent.map((m) => `${m.role}:${m.content}`)).toEqual([
+      'assistant:udah barusan',
+      'assistant:lu sendiri?',
+    ]);
+  });
+
+  it('preserves 1-based quoted replies when batch has multiple messages', async () => {
+    generateReplyMock.mockResolvedValueOnce({
+      action: 'reply',
+      bubbles: ['udah kok', 'sore kosong'],
+      replyTo: [1, 2],
+      newMemories: [],
+    });
+
+    await orchestrator.processBatch(CHAT_A, [
+      makeIncoming('m1', 'udah makan?', CHAT_A),
+      makeIncoming('m2', 'nanti sore kosong?', CHAT_A),
+    ]);
+
+    expect(sendTextMock).toHaveBeenCalledTimes(2);
+    expect(sendTextMock).toHaveBeenNthCalledWith(1, CHAT_A, 'udah kok', {
+      quotedMessageId: 'm1',
+    });
+    expect(sendTextMock).toHaveBeenNthCalledWith(2, CHAT_A, 'sore kosong', {
+      quotedMessageId: 'm2',
+    });
+
+    const recent = await repo.getRecentMessages('contact-a', 10);
+    expect(recent.map((m) => `${m.role}:${m.content}`)).toEqual([
+      'assistant:[membalas: "udah makan?"] udah kok',
+      'assistant:[membalas: "nanti sore kosong?"] sore kosong',
+    ]);
   });
 });

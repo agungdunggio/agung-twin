@@ -3,12 +3,22 @@ import type { IncomingMessage } from '../channels/types.js';
 import type { ContactRow, MessageRow } from '../db/schema.js';
 import type { StyleSampleData } from '../importers/whatsapp-export.js';
 
-export const replyDecisionSchema = z.object({
+const replyToItemSchema = z
+  .union([z.number(), z.null(), z.undefined()])
+  .transform((v): number | null => {
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) {
+      return null;
+    }
+    return v;
+  });
+
+const rawReplyDecisionSchema = z.object({
   action: z.enum(['reply', 'escalate', 'reply_and_escalate']),
   bubbles: z
     .array(z.string())
     .nullish()
-    .transform((v) => (v ?? []).map((b) => b.trim()).filter(Boolean)),
+    .transform((v) => v ?? []),
+  replyTo: z.array(replyToItemSchema).nullish(),
   escalationReason: z
     .string()
     .nullish()
@@ -22,7 +32,41 @@ export const replyDecisionSchema = z.object({
     .transform((v) => (v ?? []).map((m) => m.trim()).filter(Boolean)),
 });
 
-export type ReplyDecision = z.infer<typeof replyDecisionSchema>;
+export interface ReplyDecision {
+  action: 'reply' | 'escalate' | 'reply_and_escalate';
+  bubbles: string[];
+  replyTo?: Array<number | null>;
+  escalationReason: string | undefined;
+  newMemories: string[];
+}
+
+export const replyDecisionSchema = rawReplyDecisionSchema.transform((val): ReplyDecision => {
+  const bubbles: string[] = [];
+  const alignedReplyTo: Array<number | null> = [];
+  const hasReplyTo = Array.isArray(val.replyTo);
+
+  val.bubbles.forEach((rawBubble, idx) => {
+    const trimmed = rawBubble.trim();
+    if (!trimmed) return;
+    bubbles.push(trimmed);
+    if (hasReplyTo) {
+      alignedReplyTo.push(val.replyTo![idx] ?? null);
+    }
+  });
+
+  const base: ReplyDecision = {
+    action: val.action,
+    bubbles,
+    escalationReason: val.escalationReason,
+    newMemories: val.newMemories,
+  };
+
+  if (hasReplyTo) {
+    base.replyTo = alignedReplyTo;
+  }
+
+  return base;
+});
 
 export interface ReplyGenerationInput {
   personaText: string;

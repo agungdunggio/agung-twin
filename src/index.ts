@@ -31,7 +31,7 @@ async function main(): Promise<void> {
     logger,
   });
 
-  const control = new ControlService(repo, env.AUTO_PAUSE_MINUTES);
+  const control = new ControlService(repo, env.AUTO_PAUSE_MINUTES, env.RESPONSE_MODE);
   const humanSender = new HumanReplySender();
 
   const watchJids = contactConfigs

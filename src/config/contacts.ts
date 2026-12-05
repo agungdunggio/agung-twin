@@ -1,5 +1,6 @@
 import { access, readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { responseModeSchema } from '../core/response-mode.js';
 
 export const contactConfigSchema = z.object({
   id: z.string().min(1),
@@ -9,6 +10,7 @@ export const contactConfigSchema = z.object({
   relationship: z.string().min(1),
   styleNotes: z.string().default(''),
   enabled: z.boolean().default(true),
+  responseMode: responseModeSchema.optional(),
   debounceMs: z.number().int().min(500).optional(),
   replyDelayMinMs: z.number().int().min(0).optional(),
   replyDelayMaxMs: z.number().int().min(0).optional(),

@@ -6,6 +6,8 @@
     "displayName": "Nama Target",
     "relationship": "teman dekat / pasangan / rekan",
     "styleNotes": "Santai, akrab, sering kirim beberapa bubble berturut-turut.",
+    "languageStyle": "auto",
+    "closeness": "normal",
     "enabled": true,
     "responseMode": "normal",
     "autoPauseMinutes": 30,

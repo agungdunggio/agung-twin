@@ -25,6 +25,8 @@ export class BotRepository {
           displayName: config.displayName,
           relationship: config.relationship,
           styleNotes: config.styleNotes,
+          languageStyle: config.languageStyle ?? 'auto',
+          closeness: config.closeness ?? 'normal',
           enabled: config.enabled,
           updatedAt: now,
         })
@@ -40,6 +42,8 @@ export class BotRepository {
       displayName: config.displayName,
       relationship: config.relationship,
       styleNotes: config.styleNotes,
+      languageStyle: config.languageStyle ?? 'auto',
+      closeness: config.closeness ?? 'normal',
       enabled: config.enabled,
       pausedUntil: null,
       createdAt: now,

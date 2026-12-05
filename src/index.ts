@@ -74,7 +74,7 @@ async function main(): Promise<void> {
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'Shutting down agung-twin...');
-    debouncer.clearAll();
+    orchestrator.shutdown();
     await channel.stop();
     dbHandle.close();
     process.exit(0);

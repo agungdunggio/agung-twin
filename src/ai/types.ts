@@ -13,7 +13,7 @@ const replyToItemSchema = z
   });
 
 const rawReplyDecisionSchema = z.object({
-  action: z.enum(['reply', 'escalate', 'reply_and_escalate']),
+  action: z.enum(['reply', 'ignore', 'escalate', 'reply_and_escalate']),
   bubbles: z
     .array(z.string())
     .nullish()
@@ -33,7 +33,7 @@ const rawReplyDecisionSchema = z.object({
 });
 
 export interface ReplyDecision {
-  action: 'reply' | 'escalate' | 'reply_and_escalate';
+  action: 'reply' | 'ignore' | 'escalate' | 'reply_and_escalate';
   bubbles: string[];
   replyTo?: Array<number | null>;
   escalationReason: string | undefined;
@@ -75,6 +75,7 @@ export interface ReplyGenerationInput {
   memories: string[];
   recentHistory: MessageRow[];
   currentBatch: IncomingMessage[];
+  isPostPauseCatchup?: boolean;
 }
 
 export interface AIProvider {

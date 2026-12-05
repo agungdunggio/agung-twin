@@ -1,6 +1,6 @@
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ReplyGenerationInput } from '../src/ai/types.js';
+import { replyDecisionSchema, type ReplyGenerationInput } from '../src/ai/types.js';
 
 const mockGenerateContent = vi.fn();
 
@@ -161,6 +161,78 @@ describe('GeminiProvider', () => {
       action: 'reply',
       bubbles: ['oke santai'],
       escalationReason: undefined,
+      newMemories: [],
+    });
+  });
+
+  it('preserves action: ignore with empty bubbles in replyDecisionSchema and GeminiProvider', async () => {
+    expect(
+      replyDecisionSchema.parse({
+        action: 'ignore',
+        bubbles: [],
+        newMemories: ['fakta baru'],
+      })
+    ).toEqual({
+      action: 'ignore',
+      bubbles: [],
+      escalationReason: undefined,
+      newMemories: ['fakta baru'],
+    });
+
+    expect(replyDecisionSchema.parse({ action: 'ignore' })).toEqual({
+      action: 'ignore',
+      bubbles: [],
+      escalationReason: undefined,
+      newMemories: [],
+    });
+
+    mockGenerateContent.mockResolvedValueOnce({
+      text: JSON.stringify({
+        action: 'ignore',
+        bubbles: [],
+        newMemories: ['Budi sudah mengiyakan'],
+      }),
+    });
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    const decision = await provider.generateReply(sampleInput);
+
+    expect(decision).toEqual({
+      action: 'ignore',
+      bubbles: [],
+      escalationReason: undefined,
+      newMemories: ['Budi sudah mengiyakan'],
+    });
+  });
+
+  it('still falls back to escalate when action: reply returns empty bubbles', async () => {
+    mockGenerateContent.mockResolvedValueOnce({
+      text: JSON.stringify({
+        action: 'reply',
+        bubbles: [],
+        newMemories: [],
+      }),
+    });
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    const decision = await provider.generateReply(sampleInput);
+
+    expect(decision).toEqual({
+      action: 'escalate',
+      bubbles: [],
+      escalationReason: 'Model tidak menghasilkan teks balasan.',
       newMemories: [],
     });
   });

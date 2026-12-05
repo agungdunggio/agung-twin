@@ -103,7 +103,11 @@ export class GeminiProvider implements AIProvider {
           const parsedJson = JSON.parse(stripJsonFences(rawText));
           const validated = replyDecisionSchema.parse(parsedJson);
 
-          if (validated.action !== 'escalate' && validated.bubbles.length === 0) {
+          if (
+            validated.action !== 'escalate' &&
+            validated.action !== 'ignore' &&
+            validated.bubbles.length === 0
+          ) {
             return {
               action: 'escalate',
               bubbles: [],

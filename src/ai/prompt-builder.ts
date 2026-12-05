@@ -6,7 +6,15 @@ export interface BuiltPrompt {
 }
 
 export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
-  const { personaText, contact, styleSamples, memories, recentHistory, currentBatch } = input;
+  const {
+    personaText,
+    contact,
+    styleSamples,
+    memories,
+    recentHistory,
+    currentBatch,
+    isPostPauseCatchup,
+  } = input;
 
   const styleSection = styleSamples
     ? [
@@ -48,7 +56,7 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     '## Format Output (WAJIB JSON VALID)',
     'Kembalikan HANYA JSON sesuai skema berikut:',
     '{',
-    '  "action": "reply" | "escalate" | "reply_and_escalate",',
+    '  "action": "reply" | "ignore" | "escalate" | "reply_and_escalate",',
     '  "bubbles": ["bubble 1", "bubble 2"],',
     '  "replyTo": [1, null],',
     '  "escalationReason": "alasan singkat jika escalate / reply_and_escalate",',
@@ -61,6 +69,7 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     '- JANGAN pernah pakai format markdown (bold/bullet/heading) di dalam `bubbles`.',
     '- JANGAN mengaku sebagai AI atau asisten, kecuali kalau ditanya langsung apakah ini bot -> gunakan `action: "escalate"`.',
     '- Jika ada foto atau voice note di pesan terbaru, pahami isinya secara natural dalam balasan.',
+    '- Gunakan `action: "ignore"` dengan `"bubbles": []` jika pesan hanya berupa penutup obrolan / acknowledgment murni (misal "oke", "ok", "sip", "siap", "makasih", "deoke", "aman", "noted", atau emoji penutup seperti 👍/🙏) dan tidak ada pertanyaan atau permintaan baru yang perlu dibalas.',
   ].join('\n');
 
   const historyLines = recentHistory.map((m) => {
@@ -83,11 +92,27 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     return `[${idx + 1}] ${contact.displayName}: ${quotePrefix}${m.text}${mediaTag}`;
   });
 
+  const batchHeading = isPostPauseCatchup
+    ? '### Pesan yang Masuk Selama Masa Pause (belum dibalas pemilik):'
+    : '### Pesan Baru yang Baru Saja Masuk (dalam 1 rangkaian bubble):';
+
+  const postPauseSection = isPostPauseCatchup
+    ? [
+        '### Konteks Post-Pause Catch-Up:',
+        'Pesan di bawah ini masuk saat mode auto-pause aktif setelah pemilik membalas manual. Masa pause sekarang sudah habis dan pemilik belum membalas pesan ini.',
+        '- Evaluasi pesan bersama riwayat chat terakhir.',
+        '- Jika pesan hanya berupa penutup obrolan atau acknowledgment murni (misal "oke", "sip", "makasih", "deoke", "aman", emoji penutup, dll.) yang tidak membutuhkan balasan, WAJIB kembalikan `action: "ignore"` dengan `"bubbles": []`.',
+        '- Jika ada pertanyaan, permintaan, atau topik lanjutan yang belum terjawab, balas secara natural seolah pemilik baru sempat merespons (atau `"escalate"` jika butuh campur tangan pemilik).',
+        '',
+      ]
+    : [];
+
   const userText = [
     '### Riwayat Chat Terakhir:',
     historyLines.length > 0 ? historyLines.join('\n') : '(kosong)',
     '',
-    '### Pesan Baru yang Baru Saja Masuk (dalam 1 rangkaian bubble):',
+    ...postPauseSection,
+    batchHeading,
     batchLines.join('\n'),
     '',
     'Buat keputusan & balasan sekarang dalam JSON.',

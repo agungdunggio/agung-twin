@@ -1,12 +1,20 @@
-# Agung Twin
+<p align="center">
+  <img src="docs/assets/icon.png" alt="Agung Twin Icon" width="128" />
+</p>
 
-🌐 **English** · [Bahasa Indonesia](README.id.md)
+<h1 align="center">Agung Twin</h1>
 
-[![CI](https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml/badge.svg)](https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/agungdunggio/agung-twin)](https://github.com/agungdunggio/agung-twin/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Node](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
+<p align="center">
+  🌐 <strong>English</strong> · <a href="README.id.md">Bahasa Indonesia</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml"><img src="https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/agungdunggio/agung-twin/releases"><img src="https://img.shields.io/github/v/release/agungdunggio/agung-twin" alt="Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white" alt="Node" />
+  <img src="https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+</p>
 
 A personal digital-twin WhatsApp automation bot powered by **Baileys v7**, **Google Gemini (`@google/genai`)**, and **SQLite (`@libsql/client` + Drizzle ORM)**.  
 Designed to reply to whitelisted contacts with human-like timing and your real typing style — while staying strictly safe through automatic manual-takeover pauses, Note-to-Self controls, and instant escalations.

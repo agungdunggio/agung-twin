@@ -1,12 +1,20 @@
-# Agung Twin
+<p align="center">
+  <img src="docs/assets/icon.png" alt="Ikon Agung Twin" width="128" />
+</p>
 
-🌐 [English](README.md) · **Bahasa Indonesia**
+<h1 align="center">Agung Twin</h1>
 
-[![CI](https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml/badge.svg)](https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/agungdunggio/agung-twin)](https://github.com/agungdunggio/agung-twin/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Node](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
+<p align="center">
+  🌐 <a href="README.md">English</a> · <strong>Bahasa Indonesia</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml"><img src="https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/agungdunggio/agung-twin/releases"><img src="https://img.shields.io/github/v/release/agungdunggio/agung-twin" alt="Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white" alt="Node" />
+  <img src="https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+</p>
 
 Bot otomasi WhatsApp berbasis digital-twin pribadi menggunakan **Baileys v7**, **Google Gemini (`@google/genai`)**, dan **SQLite (`@libsql/client` + Drizzle ORM)**.  
 Dirancang untuk membalas kontak whitelist dengan jeda manusiawi dan gaya ketik asli kamu — sambil tetap aman lewat auto-pause saat kamu membalas manual, kendali jarak jauh lewat *Note-to-Self*, dan eskalasi ketat untuk topik sensitif.

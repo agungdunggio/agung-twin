@@ -384,5 +384,83 @@ describe('Quoted replies (media extraction, PromptBuilder, AI schema, WA client,
         'siap',
       ]);
     });
+
+    it('suppresses quotedMessageId and [membalas: ...] prefix for single-message batches even if AI returns replyTo: [1]', async () => {
+      const env = loadEnv({ requireAiKey: false });
+      const sentCalls: Array<{ text: string; quotedMessageId?: string }> = [];
+
+      const channel: ChannelAdapter = {
+        name: 'whatsapp',
+        start: async () => undefined,
+        stop: async () => undefined,
+        markAsRead: async () => undefined,
+        setTyping: async () => undefined,
+        sendText: async (_chatId, text, options) => {
+          sentCalls.push({ text, quotedMessageId: options?.quotedMessageId });
+          return `out-${sentCalls.length}`;
+        },
+        sendOwnerAlert: async () => undefined,
+        setHandlers: () => undefined,
+      };
+
+      const ai: AIProvider = {
+        generateReply: async (): Promise<ReplyDecision> => ({
+          action: 'reply',
+          bubbles: ['udah barusan'],
+          replyTo: [1],
+          newMemories: [],
+        }),
+      };
+
+      const control = new ControlService(repo, 30, 'normal');
+      const debouncer = {
+        enqueue: vi.fn(),
+        handlePresence: vi.fn(),
+        cancel: vi.fn(),
+      } as unknown as MessageDebouncer;
+
+      const humanSender = new HumanReplySender({
+        random: () => 0.5,
+        sleep: async () => undefined,
+      });
+
+      const orchestrator = new BotOrchestrator({
+        env,
+        logger: pino({ level: 'silent' }),
+        repo,
+        channel,
+        ai,
+        control,
+        debouncer,
+        humanSender,
+        contactConfigs: [
+          {
+            id: 'target-1',
+            channel: 'whatsapp',
+            externalId: '6280000000000@s.whatsapp.net',
+            displayName: 'Budi',
+            relationship: 'teman',
+            styleNotes: '',
+            enabled: true,
+          },
+        ],
+      });
+
+      const msg1: IncomingMessage = {
+        channel: 'whatsapp',
+        chatId: '6280000000000@s.whatsapp.net',
+        messageId: 'in-1',
+        text: 'udah makan?',
+        timestamp: 1000,
+        isGroup: false,
+      };
+
+      await orchestrator.processBatch('6280000000000@s.whatsapp.net', [msg1]);
+
+      expect(sentCalls).toEqual([{ text: 'udah barusan', quotedMessageId: undefined }]);
+
+      const history = await repo.getRecentMessages('target-1', 10);
+      expect(history.map((h) => h.content)).toEqual(['udah barusan']);
+    });
   });
 });

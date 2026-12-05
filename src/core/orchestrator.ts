@@ -430,12 +430,15 @@ export class BotOrchestrator {
       env: this.deps.env,
     });
 
-    const replyToMessageIds = decision.replyTo?.map((index) => {
-      if (index === null || index < 1 || index > batch.length) {
-        return undefined;
-      }
-      return batch[index - 1]?.messageId;
-    });
+    const replyToMessageIds =
+      batch.length > 1
+        ? decision.replyTo?.map((index) => {
+            if (index === null || index < 1 || index > batch.length) {
+              return undefined;
+            }
+            return batch[index - 1]?.messageId;
+          })
+        : undefined;
 
     const result = await this.deps.humanSender.send({
       channel: this.deps.channel,

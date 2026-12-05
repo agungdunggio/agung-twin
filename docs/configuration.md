@@ -54,6 +54,8 @@ Example entry:
     "displayName": "Nama Target",
     "relationship": "teman dekat / rekan",
     "styleNotes": "Santai, akrab, sering kirim beberapa bubble berturut-turut.",
+    "languageStyle": "auto",
+    "closeness": "normal",
     "enabled": true,
     "responseMode": "normal",
     "autoPauseMinutes": 30,
@@ -65,6 +67,8 @@ Example entry:
 ### Field Notes
 - **`externalId`**: Accepts `628xxx@s.whatsapp.net`, `08xxx`, or `+628xxx` (automatically normalized to `@s.whatsapp.net`). Incoming `@lid` messages from that contact are automatically resolved to their canonical `@s.whatsapp.net` JID.
 - **`styleNotes`**: Per-contact tone guidance injected into the prompt (e.g., dialect/formality hints, nicknames, or topics).
+- **`languageStyle`**: Optional dialect/language mode (`local`, `general`, or `auto` [default]). `local` strictly follows the regional/local mode in your persona, `general` strictly uses casual standard Indonesian, and `auto` infers from `styleNotes`, saved memories, and recent/incoming chat vocabulary (defaulting safely to `general`).
+- **`closeness`**: Optional relationship closeness level (`close`, `normal` [default], or `distant`) that guides tone, waiting expressions, and follow-up question style defined in your persona.
 - **Per-contact overrides**: `responseMode` (`fast`, `normal`, `slow`), `debounceMs`, `replyDelayMinMs`, `replyDelayMaxMs`, and `autoPauseMinutes` are optional and fall back to `.env` defaults (or live `!mode` when set).
 - **`styleSampleFile`**: Filename inside `STYLE_SAMPLES_DIR` (e.g., `target-1.json`).
 
@@ -85,7 +89,7 @@ cp config/persona.example.md config/persona.md
 Recommended sections to include:
 - **Identity & Daily Context**: Name, timezone, typical work/activity (so the AI never invents false activities).
 - **Anti-AI Rules**: Instruct the model not to end every reply with a follow-up question and never to use markdown formatting (`**bold**`, bullet lists).
-- **Micro-Language & Regional Variants**: Exact spelling, lowercase ratio, abbreviations, and clear separation between regional/local slang vs. general casual Indonesian based on `styleNotes`.
+- **Micro-Language & Regional Variants**: Exact spelling, lowercase ratio, abbreviations, and clear separation between regional/local slang (`local`) vs. general casual Indonesian (`general`) driven by `languageStyle`, `closeness`, and `styleNotes`.
 - **Strict Escalation Triggers**: Schedules/appointments, money/transfers, emotional conflict, unknown personal facts, or bot suspicion.
 
 ---

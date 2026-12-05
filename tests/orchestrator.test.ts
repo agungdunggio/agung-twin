@@ -1,5 +1,6 @@
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildReplyPrompt } from '../src/ai/prompt-builder.js';
 import type { AIProvider, ReplyDecision, ReplyGenerationInput } from '../src/ai/types.js';
 import type {
   ChannelAdapter,
@@ -51,6 +52,8 @@ function makeContactConfigs(): ContactConfig[] {
       displayName: 'Budi',
       relationship: 'teman',
       styleNotes: 'santai',
+      languageStyle: 'auto',
+      closeness: 'normal',
       enabled: true,
       autoPauseMinutes: 10,
     },
@@ -61,6 +64,8 @@ function makeContactConfigs(): ContactConfig[] {
       displayName: 'Rina',
       relationship: 'teman',
       styleNotes: 'santai',
+      languageStyle: 'auto',
+      closeness: 'normal',
       enabled: true,
       autoPauseMinutes: 10,
     },
@@ -404,5 +409,37 @@ describe('BotOrchestrator post-pause catch-up', () => {
       'assistant:[membalas: "udah makan?"] udah kok',
       'assistant:[membalas: "nanti sore kosong?"] sore kosong',
     ]);
+  });
+
+  it('passes persisted contact languageStyle and closeness from SQLite to AI input and buildReplyPrompt', async () => {
+    await repo.upsertContact(
+      {
+        id: 'contact-a',
+        channel: 'whatsapp',
+        externalId: CHAT_A,
+        displayName: 'Budi',
+        relationship: 'sahabat',
+        styleNotes: 'akrab banget',
+        languageStyle: 'local',
+        closeness: 'close',
+        enabled: true,
+        autoPauseMinutes: 10,
+      },
+      Date.now()
+    );
+
+    await orchestrator.processBatch(CHAT_A, [makeIncoming('m1', 'lagi di mana?', CHAT_A)]);
+
+    expect(generateReplyMock).toHaveBeenCalledTimes(1);
+    const generationInput = generateReplyMock.mock.calls[0]?.[0];
+    expect(generationInput?.contact.languageStyle).toBe('local');
+    expect(generationInput?.contact.closeness).toBe('close');
+
+    const { systemInstruction, userText } = buildReplyPrompt(generationInput!);
+    expect(systemInstruction).toContain('- Mode bahasa / dialek: local');
+    expect(systemInstruction).toContain('- Tingkat kedekatan: close');
+    expect(systemInstruction).toContain('Aturan mode bahasa (local)');
+    expect(systemInstruction).toContain('Aturan tingkat kedekatan (close)');
+    expect(userText).toContain('Catatan batch: hanya ada 1 pesan masuk, jadi `replyTo` WAJIB `null`');
   });
 });

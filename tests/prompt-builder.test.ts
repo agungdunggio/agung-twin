@@ -136,4 +136,35 @@ describe('buildReplyPrompt', () => {
       expect(systemInstruction).toContain('gaya tanya balik');
     }
   });
+
+  it('instructs defaulting to 1 concise bubble and requires replyTo: null for single-message batches', () => {
+    const { systemInstruction, userText } = buildReplyPrompt(baseInput);
+
+    expect(systemInstruction).toContain('Secara default balas dengan 1 bubble ringkas');
+    expect(systemInstruction).toContain('Hanya pecah menjadi 2 (maksimal 3) bubble pendek');
+    expect(systemInstruction).toContain('Saat hanya ada 1 pesan masuk, `replyTo` WAJIB `null`');
+    expect(systemInstruction).toContain('Hanya gunakan nomor `replyTo` saat ada lebih dari 1 pesan masuk');
+    expect(userText).toContain('Catatan batch: hanya ada 1 pesan masuk, jadi `replyTo` WAJIB `null`');
+  });
+
+  it('omits the single-message replyTo note when currentBatch has multiple messages', () => {
+    const { userText } = buildReplyPrompt({
+      ...baseInput,
+      currentBatch: [
+        ...baseInput.currentBatch,
+        {
+          channel: 'whatsapp',
+          chatId: '6280000000000@s.whatsapp.net',
+          messageId: 'm2',
+          text: 'jadi ketemuan jam 7?',
+          timestamp: 2500,
+          isGroup: false,
+        },
+      ],
+    });
+
+    expect(userText).toContain('[1] Budi: oke sip');
+    expect(userText).toContain('[2] Budi: jadi ketemuan jam 7?');
+    expect(userText).not.toContain('Catatan batch: hanya ada 1 pesan masuk');
+  });
 });

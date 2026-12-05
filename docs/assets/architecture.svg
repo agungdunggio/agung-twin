@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" width="1120" height="620" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#c084fc"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1120" height="620" fill="#0f172a" rx="16"/>
+
+  <!-- Header -->
+  <text x="40" y="44" fill="#f8fafc" font-size="22" font-weight="700">agung-twin — System Architecture</text>
+  <text x="40" y="66" fill="#94a3b8" font-size="13">Channel-agnostic WhatsApp digital twin with human-like timing, multimodal Gemini AI, and strict escalation</text>
+
+  <!-- Layer 1: WhatsApp Network -->
+  <rect x="30" y="95" width="190" height="495" rx="12" fill="#1e293b" stroke="#10b981" stroke-width="1.5"/>
+  <text x="125" y="122" fill="#34d399" font-size="13" font-weight="700" text-anchor="middle">WHATSAPP NETWORK</text>
+
+  <rect x="46" y="145" width="158" height="105" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="125" y="172" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">Whitelisted Contacts</text>
+  <text x="125" y="193" fill="#94a3b8" font-size="11" text-anchor="middle">Text, Photos, Voice Notes</text>
+  <text x="125" y="211" fill="#94a3b8" font-size="11" text-anchor="middle">Typing / Recording Presence</text>
+  <text x="125" y="229" fill="#94a3b8" font-size="11" text-anchor="middle">Incoming Voice / Video Calls</text>
+
+  <rect x="46" y="280" width="158" height="110" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="125" y="308" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">Owner Phone</text>
+  <text x="125" y="328" fill="#94a3b8" font-size="11" text-anchor="middle">Manual Reply Detection</text>
+  <text x="125" y="346" fill="#94a3b8" font-size="11" text-anchor="middle">(triggers auto-pause)</text>
+  <text x="125" y="368" fill="#fbbf24" font-size="11" text-anchor="middle">Note-to-Self (!commands)</text>
+
+  <rect x="46" y="420" width="158" height="145" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="125" y="448" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">Owner Alerts</text>
+  <text x="125" y="470" fill="#fbbf24" font-size="11" text-anchor="middle">Escalation Notifications</text>
+  <text x="125" y="490" fill="#94a3b8" font-size="11" text-anchor="middle">• Schedules / Money</text>
+  <text x="125" y="508" fill="#94a3b8" font-size="11" text-anchor="middle">• Sensitive / Unknown Facts</text>
+  <text x="125" y="526" fill="#94a3b8" font-size="11" text-anchor="middle">• Bot Suspicion</text>
+  <text x="125" y="544" fill="#94a3b8" font-size="11" text-anchor="middle">• Incoming Calls</text>
+
+  <!-- Layer 2: Channel Adapter -->
+  <rect x="255" y="95" width="215" height="495" rx="12" fill="#1e293b" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="362" y="122" fill="#60a5fa" font-size="13" font-weight="700" text-anchor="middle">CHANNEL LAYER</text>
+  <text x="362" y="140" fill="#64748b" font-size="11" text-anchor="middle">src/channels/</text>
+
+  <rect x="271" y="160" width="183" height="105" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="362" y="185" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">WhatsAppAdapter</text>
+  <text x="362" y="205" fill="#94a3b8" font-size="11" text-anchor="middle">@whiskeysockets/baileys v7</text>
+  <text x="362" y="223" fill="#94a3b8" font-size="11" text-anchor="middle">Multi-file Auth &amp; QR Pairing</text>
+  <text x="362" y="241" fill="#94a3b8" font-size="11" text-anchor="middle">Self-echo Filtering</text>
+
+  <rect x="271" y="285" width="183" height="95" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="362" y="310" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">LID ↔ PN Resolver</text>
+  <text x="362" y="330" fill="#94a3b8" font-size="11" text-anchor="middle">jid.ts (Canonical JIDs)</text>
+  <text x="362" y="348" fill="#94a3b8" font-size="11" text-anchor="middle">Maps @lid ↔ @s.whatsapp.net</text>
+  <text x="362" y="366" fill="#94a3b8" font-size="11" text-anchor="middle">Preserves Reply Target JID</text>
+
+  <rect x="271" y="400" width="183" height="95" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="362" y="425" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">Media Extractor</text>
+  <text x="362" y="445" fill="#94a3b8" font-size="11" text-anchor="middle">media.ts (≤ 10 MB cap)</text>
+  <text x="362" y="463" fill="#94a3b8" font-size="11" text-anchor="middle">Downloads Photos &amp; Audio</text>
+  <text x="362" y="481" fill="#94a3b8" font-size="11" text-anchor="middle">Detects Stickers &amp; Captions</text>
+
+  <rect x="271" y="515" width="183" height="55" rx="8" fill="#0f172a" stroke="#3b82f6" stroke-dasharray="4 3"/>
+  <text x="362" y="539" fill="#93c5fd" font-size="12" font-weight="600" text-anchor="middle">ChannelAdapter Interface</text>
+  <text x="362" y="556" fill="#94a3b8" font-size="10" text-anchor="middle">Swappable channel abstraction</text>
+
+  <!-- Layer 3: Core Engine -->
+  <rect x="505" y="95" width="275" height="335" rx="12" fill="#1e293b" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="642" y="122" fill="#c084fc" font-size="13" font-weight="700" text-anchor="middle">CORE ENGINE</text>
+  <text x="642" y="140" fill="#64748b" font-size="11" text-anchor="middle">src/core/</text>
+
+  <rect x="521" y="155" width="243" height="60" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="642" y="177" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">MessageDebouncer</text>
+  <text x="642" y="196" fill="#94a3b8" font-size="11" text-anchor="middle">12s idle window · extends on typing (max 60s)</text>
+
+  <rect x="521" y="226" width="243" height="60" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="642" y="248" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">BotOrchestrator</text>
+  <text x="642" y="267" fill="#94a3b8" font-size="11" text-anchor="middle">Generation guard · context loader · routing</text>
+
+  <rect x="521" y="297" width="117" height="115" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="579" y="320" fill="#f8fafc" font-size="12" font-weight="600" text-anchor="middle">ControlService</text>
+  <text x="579" y="340" fill="#94a3b8" font-size="10" text-anchor="middle">!status / !pause</text>
+  <text x="579" y="356" fill="#94a3b8" font-size="10" text-anchor="middle">!resume / !help</text>
+  <text x="579" y="376" fill="#fbbf24" font-size="10" text-anchor="middle">Auto-Pause on</text>
+  <text x="579" y="392" fill="#fbbf24" font-size="10" text-anchor="middle">Manual Takeover</text>
+
+  <rect x="647" y="297" width="117" height="115" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="705" y="320" fill="#f8fafc" font-size="12" font-weight="600" text-anchor="middle">HumanReplySender</text>
+  <text x="705" y="340" fill="#94a3b8" font-size="10" text-anchor="middle">10–30s random delay</text>
+  <text x="705" y="356" fill="#94a3b8" font-size="10" text-anchor="middle">markAsRead()</text>
+  <text x="705" y="374" fill="#94a3b8" font-size="10" text-anchor="middle">Proportional typing</text>
+  <text x="705" y="392" fill="#34d399" font-size="10" text-anchor="middle">1–3 short bubbles</text>
+
+  <!-- Layer 4: AI Brain -->
+  <rect x="815" y="95" width="275" height="335" rx="12" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="952" y="122" fill="#fbbf24" font-size="13" font-weight="700" text-anchor="middle">AI BRAIN</text>
+  <text x="952" y="140" fill="#64748b" font-size="11" text-anchor="middle">src/ai/</text>
+
+  <rect x="831" y="155" width="243" height="75" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="952" y="178" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">PromptBuilder</text>
+  <text x="952" y="197" fill="#94a3b8" font-size="11" text-anchor="middle">Persona + Style Samples + Memories</text>
+  <text x="952" y="214" fill="#94a3b8" font-size="11" text-anchor="middle">+ Recent History + Multimodal Parts</text>
+
+  <rect x="831" y="245" width="243" height="90" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="952" y="268" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle">GeminiProvider (v1beta)</text>
+  <text x="952" y="287" fill="#94a3b8" font-size="11" text-anchor="middle">Primary: gemini-3-flash-preview</text>
+  <text x="952" y="304" fill="#94a3b8" font-size="11" text-anchor="middle">Retry 2x + Fallback Chain</text>
+  <text x="952" y="321" fill="#94a3b8" font-size="11" text-anchor="middle">(3.1-flash-lite → flash-latest)</text>
+
+  <rect x="831" y="350" width="243" height="62" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="952" y="373" fill="#f8fafc" font-size="12" font-weight="600" text-anchor="middle">Zod Decision Schema</text>
+  <text x="952" y="393" fill="#fbbf24" font-size="11" text-anchor="middle">reply | escalate | reply_and_escalate</text>
+
+  <!-- Layer 5: Persistence & Local Config (Bottom Right) -->
+  <rect x="505" y="455" width="585" height="135" rx="12" fill="#1e293b" stroke="#06b6d4" stroke-width="1.5"/>
+  <text x="797" y="480" fill="#22d3ee" font-size="13" font-weight="700" text-anchor="middle">PERSISTENCE &amp; LOCAL CONFIGURATION</text>
+
+  <rect x="521" y="495" width="270" height="80" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="656" y="517" fill="#f8fafc" font-size="12" font-weight="600" text-anchor="middle">SQLite (@libsql/client + Drizzle ORM)</text>
+  <text x="656" y="536" fill="#94a3b8" font-size="11" text-anchor="middle">Tables: contacts · messages · memories · bot_state</text>
+  <text x="656" y="555" fill="#64748b" font-size="10" text-anchor="middle">Deduplicated long-term facts &amp; pause state</text>
+
+  <rect x="804" y="495" width="270" height="80" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="939" y="517" fill="#f8fafc" font-size="12" font-weight="600" text-anchor="middle">Gitignored Local Files &amp; Importer</text>
+  <text x="939" y="536" fill="#94a3b8" font-size="11" text-anchor="middle">config/persona.md · config/contacts.json</text>
+  <text x="939" y="555" fill="#94a3b8" font-size="11" text-anchor="middle">data/auth/ · data/style-samples/*.json (CLI)</text>
+
+  <!-- Arrows -->
+  <line x1="204" y1="195" x2="269" y2="195" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-green)"/>
+  <line x1="204" y1="335" x2="269" y2="335" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <line x1="269" y1="470" x2="206" y2="470" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow-amber)"/>
+
+  <line x1="454" y1="195" x2="519" y2="185" stroke="#c084fc" stroke-width="2" marker-end="url(#arrow-purple)"/>
+  <line x1="519" y1="355" x2="456" y2="355" stroke="#34d399" stroke-width="2" marker-end="url(#arrow-green)"/>
+
+  <line x1="764" y1="250" x2="829" y2="250" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow-amber)"/>
+  <line x1="829" y1="280" x2="764" y2="280" stroke="#c084fc" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+  <line x1="642" y1="430" x2="642" y2="493" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="939" y1="493" x2="939" y2="432" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow)"/>
+</svg>

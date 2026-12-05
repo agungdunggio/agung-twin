@@ -1,0 +1,116 @@
+# Configuration Guide
+
+All personal configurations, secrets, and chat data are intentionally **gitignored** so you can customize the bot safely without exposing private data.
+
+---
+
+## 1. Environment Variables (`.env`)
+
+Copy `.env.example` to `.env` and fill in your values:
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Default | Required | Description |
+| :--- | :--- | :---: | :--- |
+| `NODE_ENV` | `development` | No | `development`, `production`, or `test` (`development` enables `pino-pretty`) |
+| `LOG_LEVEL` | `info` | No | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` |
+| `AI_PROVIDER` | `gemini` | No | Active AI provider (`gemini`) |
+| `GEMINI_API_KEY` | — | **Yes** | Google AI Studio API key (required for bot startup, optional for `import:wa`) |
+| `GEMINI_MODEL` | `gemini-3-flash-preview` | No | Primary Gemini model |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-flash-latest` | No | Comma-separated fallback models used when primary hits `429`/`503`/`404` |
+| `DATABASE_URL` | `file:./data/agung-twin.db` | No | libSQL / SQLite connection URL |
+| `WA_AUTH_DIR` | `./data/auth` | No | Directory storing Baileys multi-file WhatsApp session credentials |
+| `PERSONA_PATH` | `./config/persona.md` | No | Path to your persona instructions |
+| `CONTACTS_PATH` | `./config/contacts.json` | No | Path to your whitelisted contacts JSON |
+| `STYLE_SAMPLES_DIR` | `./data/style-samples` | No | Directory containing imported `.json` chat style samples |
+| `DEBOUNCE_MS` | `12000` | No | Idle wait (ms) after last incoming bubble before generating a reply |
+| `DEBOUNCE_MAX_WAIT_MS` | `60000` | No | Maximum wait (ms) if contact keeps typing continuously |
+| `REPLY_DELAY_MIN_MS` | `10000` | No | Minimum human-like response window (ms) |
+| `REPLY_DELAY_MAX_MS` | `30000` | No | Maximum human-like response window (ms) |
+| `AUTO_PAUSE_MINUTES` | `30` | No | Default pause duration (minutes) when owner replies manually from phone |
+| `HISTORY_LIMIT` | `25` | No | Number of recent messages loaded into prompt context |
+
+---
+
+## 2. Contact Whitelist (`config/contacts.json`)
+
+Copy the template and add only the contacts you want the bot to handle:
+
+```bash
+cp config/contacts.example.json config/contacts.json
+```
+
+Example entry:
+
+```json
+[
+  {
+    "id": "target-1",
+    "channel": "whatsapp",
+    "externalId": "6280000000000@s.whatsapp.net",
+    "displayName": "Nama Target",
+    "relationship": "teman dekat / rekan",
+    "styleNotes": "Santai, akrab, sering kirim beberapa bubble berturut-turut.",
+    "enabled": true,
+    "debounceMs": 12000,
+    "replyDelayMinMs": 10000,
+    "replyDelayMaxMs": 30000,
+    "autoPauseMinutes": 30,
+    "styleSampleFile": "target-1.json"
+  }
+]
+```
+
+### Field Notes
+- **`externalId`**: Accepts `628xxx@s.whatsapp.net`, `08xxx`, or `+628xxx` (automatically normalized to `@s.whatsapp.net`). Incoming `@lid` messages from that contact are automatically resolved to their canonical `@s.whatsapp.net` JID.
+- **`styleNotes`**: Per-contact tone guidance injected into the prompt (e.g., dialect/formality hints, nicknames, or topics).
+- **Per-contact overrides**: `debounceMs`, `replyDelayMinMs`, `replyDelayMaxMs`, and `autoPauseMinutes` are optional and fall back to `.env` defaults.
+- **`styleSampleFile`**: Filename inside `STYLE_SAMPLES_DIR` (e.g., `target-1.json`).
+
+> Restart the bot after editing `config/contacts.json` so updated contacts sync to SQLite.
+
+---
+
+## 3. Persona Engineering (`config/persona.md`)
+
+Copy the template:
+
+```bash
+cp config/persona.example.md config/persona.md
+```
+
+`config/persona.md` is **reloaded on every incoming message batch**, so you can tune wording, slang, and escalation rules without restarting the server.
+
+Recommended sections to include:
+- **Identity & Daily Context**: Name, timezone, typical work/activity (so the AI never invents false activities).
+- **Anti-AI Rules**: Instruct the model not to end every reply with a follow-up question and never to use markdown formatting (`**bold**`, bullet lists).
+- **Micro-Language & Regional Variants**: Exact spelling, lowercase ratio, abbreviations, and clear separation between regional/local slang vs. general casual Indonesian based on `styleNotes`.
+- **Strict Escalation Triggers**: Schedules/appointments, money/transfers, emotional conflict, unknown personal facts, or bot suspicion.
+
+---
+
+## 4. Importing WhatsApp Chat History (`pnpm import:wa`)
+
+Export a 1-on-1 chat from WhatsApp (**Export Chat → Without Media**) on Android or iOS, place the `.txt` file in `data/imports/`, and run:
+
+```bash
+pnpm import:wa -- --file data/imports/chat.txt --owner "Your WhatsApp Name" --contact-id target-1
+```
+
+What the importer (`src/importers/whatsapp-export.ts`) does:
+- Parses both Android (`DD/MM/YY, HH.MM - Name: ...`) and iOS (`[DD/MM/YY, HH.MM.SS] Name: ...`) formats, including multi-line messages.
+- Strips Unicode directional marks and filters system/omitted-media/deleted/call-log lines.
+- Computes aggregate style stats (`totalOwnerMessages`, `avgCharsPerBubble`, `multiBubbleRatio`, `lowercaseRatio`, `topWords`) and extracts up to 20 recent back-and-forth exchanges into `data/style-samples/<contact-id>.json`.
+- If `--owner` matches 0 messages, the CLI exits with code `1` and lists the sender names detected in the file.
+
+---
+
+## 5. Gemini Models & Free Tier Notes
+
+- **API Version**: `GeminiProvider` uses `v1beta` so preview and lite models work out of the box.
+- **Model Selection**:
+  - `gemini-3-flash-preview`: Strong persona & Indonesian nuance; supports multimodal (images & voice notes).
+  - `gemini-3.1-flash-lite`: Very fast, low latency, high stability under free-tier load — ideal as primary for speed or as first fallback.
+- **Free Tier Quotas**: Limits are enforced per Google Cloud project across **RPM** (requests/minute), **TPM** (tokens/minute), and **RPD** (requests/day, resetting midnight Pacific Time). API keys do not expire by time alone unless revoked or the project is disabled. Note that free-tier prompts/outputs may be used by Google for product improvement; switch to a paid tier if you require zero-retention guarantees.

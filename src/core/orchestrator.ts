@@ -29,6 +29,10 @@ export function formatOutgoingContentForHistory(text: string, quotedText?: strin
   return `[membalas: "${quotedText}"] ${text}`;
 }
 
+export interface ProcessBatchOptions {
+  isPostPauseCatchup?: boolean;
+}
+
 export interface OrchestratorDeps {
   env: Env;
   logger: Logger;
@@ -39,13 +43,18 @@ export interface OrchestratorDeps {
   debouncer: MessageDebouncer;
   humanSender: HumanReplySender;
   contactConfigs: ContactConfig[];
+  now?: () => number;
 }
 
 export class BotOrchestrator {
   private readonly configByExternalId = new Map<string, ContactConfig>();
   private readonly generationByChat = new Map<string, number>();
+  private readonly pausedMessagesByChat = new Map<string, IncomingMessage[]>();
+  private readonly pauseTimersByChat = new Map<string, NodeJS.Timeout>();
+  private readonly now: () => number;
 
   constructor(private readonly deps: OrchestratorDeps) {
+    this.now = deps.now ?? (() => Date.now());
     for (const cfg of deps.contactConfigs) {
       this.configByExternalId.set(cfg.externalId, cfg);
     }
@@ -70,6 +79,54 @@ export class BotOrchestrator {
     return this.generationByChat.get(chatId) ?? 0;
   }
 
+  private clearPauseTimer(chatId: string): void {
+    const timer = this.pauseTimersByChat.get(chatId);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.pauseTimersByChat.delete(chatId);
+  }
+
+  private clearPauseState(chatId: string): void {
+    this.clearPauseTimer(chatId);
+    this.pausedMessagesByChat.delete(chatId);
+  }
+
+  private drainPausedMessages(chatId: string): IncomingMessage[] {
+    this.clearPauseTimer(chatId);
+    const pending = this.pausedMessagesByChat.get(chatId);
+    if (!pending) return [];
+    this.pausedMessagesByChat.delete(chatId);
+    return pending;
+  }
+
+  private schedulePauseExpiry(chatId: string, pausedUntil: number): void {
+    this.clearPauseTimer(chatId);
+    const delayMs = Math.max(0, pausedUntil - this.now());
+    const timer = setTimeout(() => {
+      this.pauseTimersByChat.delete(chatId);
+      void this.handlePauseExpiry(chatId).catch((err) => {
+        this.deps.logger.error({ err, chatId }, 'Error handling post-pause catch-up');
+      });
+    }, delayMs);
+    this.pauseTimersByChat.set(chatId, timer);
+  }
+
+  clearTimers(): void {
+    for (const timer of this.pauseTimersByChat.values()) {
+      clearTimeout(timer);
+    }
+    this.pauseTimersByChat.clear();
+    this.pausedMessagesByChat.clear();
+  }
+
+  shutdown(): void {
+    for (const chatId of this.configByExternalId.keys()) {
+      this.bumpGeneration(chatId);
+    }
+    this.clearTimers();
+    this.deps.debouncer.clearAll();
+  }
+
   private async handleIncoming(msg: IncomingMessage): Promise<void> {
     if (msg.isGroup) return;
 
@@ -90,7 +147,26 @@ export class BotOrchestrator {
 
     const active = await this.deps.control.isContactActive(contact);
     if (!active) {
-      this.deps.logger.info({ chatId: msg.chatId }, 'Kontak sedang di-pause, pesan disimpan tanpa auto-reply');
+      const globalPaused = await this.deps.control.isGlobalPaused();
+      if (!globalPaused && contact.enabled && contact.pausedUntil && contact.pausedUntil > this.now()) {
+        const queued = this.pausedMessagesByChat.get(msg.chatId) ?? [];
+        queued.push(msg);
+        this.pausedMessagesByChat.set(msg.chatId, queued);
+
+        if (!this.pauseTimersByChat.has(msg.chatId)) {
+          this.schedulePauseExpiry(msg.chatId, contact.pausedUntil);
+        }
+
+        this.deps.logger.info(
+          { chatId: msg.chatId, queuedCount: queued.length, pausedUntil: contact.pausedUntil },
+          'Kontak sedang di-pause, pesan disimpan untuk evaluasi catch-up setelah pause berakhir'
+        );
+      } else {
+        this.deps.logger.info(
+          { chatId: msg.chatId },
+          'Kontak sedang di-pause, pesan disimpan tanpa auto-reply'
+        );
+      }
       return;
     }
 
@@ -100,6 +176,14 @@ export class BotOrchestrator {
       contact: cfg,
       env: this.deps.env,
     });
+
+    const undrainedPaused = this.drainPausedMessages(msg.chatId);
+    for (const pausedMsg of undrainedPaused) {
+      this.deps.debouncer.enqueue(pausedMsg, {
+        debounceMs: timing.debounceMs,
+        maxWaitMs: timing.debounceMaxWaitMs,
+      });
+    }
 
     this.deps.logger.info(
       { chatId: msg.chatId, name: contact.displayName, mode: timing.mode, text: msg.text.slice(0, 80) },
@@ -119,13 +203,43 @@ export class BotOrchestrator {
 
   private async handleSelfMessage(event: SelfMessageEvent): Promise<void> {
     if (event.isNoteToSelf && event.text.trim().startsWith('!')) {
+      const parts = event.text.trim().split(/\s+/);
+      const cmd = (parts[0] ?? '').toLowerCase();
       const reply = await this.deps.control.handleCommand(event.text);
-      if (event.text.trim().toLowerCase().startsWith('!pause')) {
+
+      if (cmd === '!pause') {
         for (const chatId of this.configByExternalId.keys()) {
           this.bumpGeneration(chatId);
           this.deps.debouncer.cancel(chatId);
         }
+        if (await this.deps.control.isGlobalPaused()) {
+          this.clearTimers();
+        } else {
+          const allContacts = await this.deps.repo.listContacts();
+          for (const c of allContacts) {
+            if (
+              c.enabled &&
+              c.pausedUntil &&
+              c.pausedUntil > this.now() &&
+              this.configByExternalId.has(c.externalId)
+            ) {
+              this.schedulePauseExpiry(c.externalId, c.pausedUntil);
+            }
+          }
+        }
+      } else if (cmd === '!resume') {
+        if (!parts[1] || parts[1].toLowerCase() === 'all') {
+          this.clearTimers();
+        } else {
+          const allContacts = await this.deps.repo.listContacts();
+          for (const c of allContacts) {
+            if (!c.pausedUntil || c.pausedUntil <= this.now()) {
+              this.clearPauseState(c.externalId);
+            }
+          }
+        }
       }
+
       await this.deps.channel.sendOwnerAlert(reply);
       return;
     }
@@ -136,9 +250,10 @@ export class BotOrchestrator {
     const contact = await this.deps.repo.getContactByExternalId(event.chatId);
     if (!contact) return;
 
-    // Pemilik akun membalas manual dari HP: batalkan antrean bot & aktifkan auto-pause
+    // Pemilik akun membalas manual dari HP: batalkan antrean bot, bersihkan catch-up lama & aktifkan auto-pause
     this.bumpGeneration(event.chatId);
     this.deps.debouncer.cancel(event.chatId);
+    this.clearPauseState(event.chatId);
 
     await this.deps.repo.appendMessage({
       contactId: contact.id,
@@ -148,10 +263,13 @@ export class BotOrchestrator {
     });
 
     const pauseMin = cfg.autoPauseMinutes ?? this.deps.env.AUTO_PAUSE_MINUTES;
-    await this.deps.control.triggerManualTakeover(contact, pauseMin);
+    const pausedUntil = await this.deps.control.triggerManualTakeover(contact, pauseMin);
+    if (!(await this.deps.control.isGlobalPaused())) {
+      this.schedulePauseExpiry(event.chatId, pausedUntil);
+    }
 
     this.deps.logger.info(
-      { chatId: event.chatId, pauseMin },
+      { chatId: event.chatId, pauseMin, pausedUntil },
       'Balasan manual terdeteksi, auto-reply di-pause sementara'
     );
   }
@@ -166,7 +284,80 @@ export class BotOrchestrator {
     );
   }
 
-  async processBatch(chatId: string, batch: IncomingMessage[]): Promise<void> {
+  private async handlePauseExpiry(chatId: string): Promise<void> {
+    const cfg = this.configByExternalId.get(chatId);
+    if (!cfg || !cfg.enabled) {
+      this.clearPauseState(chatId);
+      return;
+    }
+
+    if ((this.pausedMessagesByChat.get(chatId)?.length ?? 0) === 0) {
+      this.pausedMessagesByChat.delete(chatId);
+      return;
+    }
+
+    const contact = await this.deps.repo.getContactByExternalId(chatId);
+    if (!contact || !contact.enabled) {
+      this.clearPauseState(chatId);
+      return;
+    }
+
+    if (await this.deps.control.isGlobalPaused()) {
+      this.clearPauseState(chatId);
+      return;
+    }
+
+    if (contact.pausedUntil && contact.pausedUntil > this.now()) {
+      this.schedulePauseExpiry(chatId, contact.pausedUntil);
+      return;
+    }
+
+    if (!(await this.deps.control.isContactActive(contact))) {
+      return;
+    }
+
+    if (this.deps.debouncer.hasPending(chatId)) {
+      this.pausedMessagesByChat.delete(chatId);
+      this.deps.logger.info(
+        { chatId },
+        'Batch debouncer aktif saat pause berakhir, skip catch-up terpisah'
+      );
+      return;
+    }
+
+    const recent = await this.deps.repo.getRecentMessages(contact.id, 1);
+    const latest = recent[recent.length - 1];
+    if (!latest || latest.role !== 'user') {
+      this.pausedMessagesByChat.delete(chatId);
+      this.deps.logger.info(
+        { chatId, latestRole: latest?.role },
+        'Pesan terakhir bukan dari kontak, skip post-pause catch-up'
+      );
+      return;
+    }
+
+    if (this.deps.debouncer.hasPending(chatId)) {
+      this.pausedMessagesByChat.delete(chatId);
+      return;
+    }
+
+    const pendingMessages = this.pausedMessagesByChat.get(chatId) ?? [];
+    this.pausedMessagesByChat.delete(chatId);
+    if (pendingMessages.length === 0) return;
+
+    this.deps.logger.info(
+      { chatId, name: contact.displayName, messageCount: pendingMessages.length },
+      'Masa pause berakhir tanpa balasan manual, menjalankan evaluasi catch-up'
+    );
+
+    await this.processBatch(chatId, pendingMessages, { isPostPauseCatchup: true });
+  }
+
+  async processBatch(
+    chatId: string,
+    batch: IncomingMessage[],
+    options: ProcessBatchOptions = {}
+  ): Promise<void> {
     if (batch.length === 0) return;
 
     const cfg = this.configByExternalId.get(chatId);
@@ -200,6 +391,7 @@ export class BotOrchestrator {
       memories: memories.map((m) => m.fact),
       recentHistory,
       currentBatch: batch,
+      isPostPauseCatchup: options.isPostPauseCatchup,
     });
 
     if (decision.newMemories.length > 0) {
@@ -207,6 +399,19 @@ export class BotOrchestrator {
     }
 
     if (isCancelled() || !(await this.deps.control.isContactActive(contact))) {
+      return;
+    }
+
+    if (decision.action === 'ignore') {
+      this.deps.logger.info(
+        {
+          chatId,
+          contactId: contact.id,
+          isPostPauseCatchup: Boolean(options.isPostPauseCatchup),
+          messageCount: batch.length,
+        },
+        'AI memutuskan tidak perlu membalas pesan (action: ignore)'
+      );
       return;
     }
 

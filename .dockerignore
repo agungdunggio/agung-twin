@@ -1,0 +1,11 @@
+node_modules
+dist
+.pnpm-store
+data
+docs-dev
+config/contacts.json
+config/persona.md
+.env
+.env.*
+.git
+*.log

@@ -1,0 +1,159 @@
+import { asc, desc, eq } from 'drizzle-orm';
+import type { ContactConfig } from '../config/contacts.js';
+import type { AppDatabase } from './index.js';
+import {
+  botState,
+  contacts,
+  memories,
+  messages,
+  type ContactRow,
+  type MemoryRow,
+  type MessageRow,
+} from './schema.js';
+
+export class BotRepository {
+  constructor(private readonly db: AppDatabase) {}
+
+  async upsertContact(config: ContactConfig, now = Date.now()): Promise<ContactRow> {
+    const existing = await this.getContactById(config.id);
+    if (existing) {
+      await this.db
+        .update(contacts)
+        .set({
+          channel: config.channel,
+          externalId: config.externalId,
+          displayName: config.displayName,
+          relationship: config.relationship,
+          styleNotes: config.styleNotes,
+          enabled: config.enabled,
+          updatedAt: now,
+        })
+        .where(eq(contacts.id, config.id));
+
+      return (await this.getContactById(config.id))!;
+    }
+
+    await this.db.insert(contacts).values({
+      id: config.id,
+      channel: config.channel,
+      externalId: config.externalId,
+      displayName: config.displayName,
+      relationship: config.relationship,
+      styleNotes: config.styleNotes,
+      enabled: config.enabled,
+      pausedUntil: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return (await this.getContactById(config.id))!;
+  }
+
+  async getContactById(id: string): Promise<ContactRow | undefined> {
+    const rows = await this.db.select().from(contacts).where(eq(contacts.id, id)).limit(1);
+    return rows[0];
+  }
+
+  async getContactByExternalId(externalId: string): Promise<ContactRow | undefined> {
+    const rows = await this.db
+      .select()
+      .from(contacts)
+      .where(eq(contacts.externalId, externalId))
+      .limit(1);
+    return rows[0];
+  }
+
+  async listContacts(): Promise<ContactRow[]> {
+    return this.db.select().from(contacts).orderBy(asc(contacts.displayName));
+  }
+
+  async setContactPause(contactId: string, pausedUntil: number | null, now = Date.now()): Promise<void> {
+    await this.db
+      .update(contacts)
+      .set({ pausedUntil, updatedAt: now })
+      .where(eq(contacts.id, contactId));
+  }
+
+  async appendMessage(input: {
+    contactId: string;
+    role: 'user' | 'assistant' | 'owner_manual';
+    content: string;
+    mediaType?: 'image' | 'audio' | 'sticker' | null;
+    externalMessageId?: string | null;
+    createdAt?: number;
+  }): Promise<void> {
+    await this.db.insert(messages).values({
+      contactId: input.contactId,
+      role: input.role,
+      content: input.content,
+      mediaType: input.mediaType ?? null,
+      externalMessageId: input.externalMessageId ?? null,
+      createdAt: input.createdAt ?? Date.now(),
+    });
+  }
+
+  async getRecentMessages(contactId: string, limit: number): Promise<MessageRow[]> {
+    const rows = await this.db
+      .select()
+      .from(messages)
+      .where(eq(messages.contactId, contactId))
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(limit);
+
+    return rows.reverse();
+  }
+
+  async addMemories(
+    contactId: string,
+    facts: string[],
+    source: 'auto' | 'manual' = 'auto',
+    now = Date.now()
+  ): Promise<void> {
+    const cleaned = facts.map((f) => f.trim()).filter(Boolean);
+    if (cleaned.length === 0) return;
+
+    const existing = await this.getMemories(contactId);
+    const seen = new Set(existing.map((m) => m.fact.toLowerCase()));
+
+    const unique: string[] = [];
+    for (const fact of cleaned) {
+      const key = fact.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(fact);
+    }
+    if (unique.length === 0) return;
+
+    await this.db.insert(memories).values(
+      unique.map((fact) => ({
+        contactId,
+        fact,
+        source,
+        createdAt: now,
+      }))
+    );
+  }
+
+  async getMemories(contactId: string): Promise<MemoryRow[]> {
+    return this.db
+      .select()
+      .from(memories)
+      .where(eq(memories.contactId, contactId))
+      .orderBy(asc(memories.createdAt));
+  }
+
+  async getBotState(key: string): Promise<string | undefined> {
+    const rows = await this.db.select().from(botState).where(eq(botState.key, key)).limit(1);
+    return rows[0]?.value;
+  }
+
+  async setBotState(key: string, value: string, now = Date.now()): Promise<void> {
+    const existing = await this.getBotState(key);
+    if (existing !== undefined) {
+      await this.db.update(botState).set({ value, updatedAt: now }).where(eq(botState.key, key));
+      return;
+    }
+
+    await this.db.insert(botState).values({ key, value, updatedAt: now });
+  }
+}

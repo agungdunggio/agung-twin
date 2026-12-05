@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.pnpm-store/
+.env
+.env.*
+!.env.example
+data/
+drizzle/
+config/contacts.json
+config/persona.md
+docs-dev/
+*.db
+*.db-wal
+*.db-shm
+*.log
+.DS_Store

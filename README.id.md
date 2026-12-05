@@ -1,6 +1,12 @@
-# agung-twin
+# Agung Twin
 
 🌐 [English](README.md) · **Bahasa Indonesia**
+
+[![CI](https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml/badge.svg)](https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/agungdunggio/agung-twin)](https://github.com/agungdunggio/agung-twin/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Node](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
 
 Bot otomasi WhatsApp berbasis digital-twin pribadi menggunakan **Baileys v7**, **Google Gemini (`@google/genai`)**, dan **SQLite (`@libsql/client` + Drizzle ORM)**.  
 Dirancang untuk membalas kontak whitelist dengan jeda manusiawi dan gaya ketik asli kamu — sambil tetap aman lewat auto-pause saat kamu membalas manual, kendali jarak jauh lewat *Note-to-Self*, dan eskalasi ketat untuk topik sensitif.
@@ -85,6 +91,13 @@ pnpm build        # Compile ke dist/
 ```
 
 ---
+
+## Alur Development & Aturan Kontribusi
+
+- **`main`** adalah branch rilis yang diproteksi (hanya lewat PR, dilarang push langsung / force-push, wajib review pemilik).
+- **`dev`** adalah branch integrasi & uji coba sebelum dirilis ke `main`.
+- Setiap improvement atau bugfix dimulai dari **GitHub Issue**, dikerjakan di branch baru dari `dev`, lalu diajukan lewat **Pull Request** mengikuti template `/pr` (Summary, Evidence, Merge Danger).
+- Lihat detail aturan di [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), dan [SECURITY.md](SECURITY.md).
 
 ## Catatan Penggunaan
 

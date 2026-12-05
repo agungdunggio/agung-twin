@@ -1,10 +1,10 @@
 # System Architecture
 
-![agung-twin System Architecture](./assets/architecture.svg)
+![Agung Twin System Architecture](./assets/architecture.svg)
 
 ## Overview & Design Goals
 
-**agung-twin** is a personal WhatsApp digital-twin automation engine designed around four core principles:
+**Agung Twin** is a personal WhatsApp digital-twin automation engine designed around four core principles:
 
 1. **Human-like Cadence**: Real users rarely reply instantly to a single bubble. The bot waits for multi-bubble bursts to finish (`MessageDebouncer`), pauses for a randomized window (`10–30s`), marks messages as read, shows a proportional `composing` typing indicator, and splits responses into 1–3 short bubbles (`HumanReplySender`).
 2. **Strict Whitelist & Safe Escalation**: Only contacts explicitly enabled in `config/contacts.json` are processed. Sensitive topics (schedules, money, emotional conflicts, unknown personal facts, bot suspicion, or incoming calls) trigger an immediate Note-to-Self alert rather than hallucinated replies.

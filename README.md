@@ -1,6 +1,12 @@
-# agung-twin
+# Agung Twin
 
 🌐 **English** · [Bahasa Indonesia](README.id.md)
+
+[![CI](https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml/badge.svg)](https://github.com/agungdunggio/agung-twin/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/agungdunggio/agung-twin)](https://github.com/agungdunggio/agung-twin/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Node](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
 
 A personal digital-twin WhatsApp automation bot powered by **Baileys v7**, **Google Gemini (`@google/genai`)**, and **SQLite (`@libsql/client` + Drizzle ORM)**.  
 Designed to reply to whitelisted contacts with human-like timing and your real typing style — while staying strictly safe through automatic manual-takeover pauses, Note-to-Self controls, and instant escalations.
@@ -85,6 +91,13 @@ pnpm build        # Compile to dist/
 ```
 
 ---
+
+## Development Workflow & Governance
+
+- **`main`** is the protected release branch (PR-only, no direct or force pushes, requires owner review).
+- **`dev`** is the integration branch for testing new improvements and bug fixes.
+- All changes start with a GitHub **Issue**, are developed on a dedicated branch from `dev`, and are merged via **Pull Request** using the `/pr` summary/evidence/merge-danger template.
+- See [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), and [SECURITY.md](SECURITY.md) for details.
 
 ## Disclaimer
 

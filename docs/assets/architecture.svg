@@ -21,7 +21,7 @@
   <rect width="1120" height="620" fill="#0f172a" rx="16"/>
 
   <!-- Header -->
-  <text x="40" y="44" fill="#f8fafc" font-size="22" font-weight="700">agung-twin — System Architecture</text>
+  <text x="40" y="44" fill="#f8fafc" font-size="22" font-weight="700">Agung Twin — System Architecture</text>
   <text x="40" y="66" fill="#94a3b8" font-size="13">Channel-agnostic WhatsApp digital twin with human-like timing, multimodal Gemini AI, and strict escalation</text>
 
   <!-- Layer 1: WhatsApp Network -->

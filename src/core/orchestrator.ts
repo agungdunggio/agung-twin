@@ -16,6 +16,18 @@ import type { StyleSampleData } from '../importers/whatsapp-export.js';
 import { ControlService } from './control.js';
 import { MessageDebouncer } from './debouncer.js';
 import { HumanReplySender } from './human-sender.js';
+import { resolveResponseTiming } from './response-mode.js';
+
+export function formatIncomingContentForHistory(msg: IncomingMessage): string {
+  if (!msg.quoted) return msg.text;
+  const label = msg.quoted.sender === 'self' ? 'membalas pesan Pemilik' : 'membalas';
+  return `[${label}: "${msg.quoted.text}"] ${msg.text}`;
+}
+
+export function formatOutgoingContentForHistory(text: string, quotedText?: string): string {
+  if (!quotedText) return text;
+  return `[membalas: "${quotedText}"] ${text}`;
+}
 
 export interface OrchestratorDeps {
   env: Env;
@@ -70,7 +82,7 @@ export class BotOrchestrator {
     await this.deps.repo.appendMessage({
       contactId: contact.id,
       role: 'user',
-      content: msg.text,
+      content: formatIncomingContentForHistory(msg),
       mediaType: msg.mediaType ?? null,
       externalMessageId: msg.messageId,
       createdAt: msg.timestamp,
@@ -82,14 +94,21 @@ export class BotOrchestrator {
       return;
     }
 
+    const liveMode = await this.deps.control.getLiveResponseMode();
+    const timing = resolveResponseTiming({
+      liveMode,
+      contact: cfg,
+      env: this.deps.env,
+    });
+
     this.deps.logger.info(
-      { chatId: msg.chatId, name: contact.displayName, text: msg.text.slice(0, 80) },
+      { chatId: msg.chatId, name: contact.displayName, mode: timing.mode, text: msg.text.slice(0, 80) },
       'Pesan masuk di-buffer (menunggu selesai mengetik)'
     );
 
     this.deps.debouncer.enqueue(msg, {
-      debounceMs: cfg.debounceMs ?? this.deps.env.DEBOUNCE_MS,
-      maxWaitMs: this.deps.env.DEBOUNCE_MAX_WAIT_MS,
+      debounceMs: timing.debounceMs,
+      maxWaitMs: timing.debounceMaxWaitMs,
     });
   }
 
@@ -199,23 +218,45 @@ export class BotOrchestrator {
       return;
     }
 
+    const liveMode = await this.deps.control.getLiveResponseMode();
+    const timing = resolveResponseTiming({
+      liveMode,
+      contact: cfg,
+      env: this.deps.env,
+    });
+
+    const replyToMessageIds = decision.replyTo?.map((index) => {
+      if (index === null || index < 1 || index > batch.length) {
+        return undefined;
+      }
+      return batch[index - 1]?.messageId;
+    });
+
     const result = await this.deps.humanSender.send({
       channel: this.deps.channel,
       chatId,
       incomingMessageIds: batch.map((m) => m.messageId),
       bubbles: decision.bubbles,
+      replyToMessageIds,
       timing: {
-        minDelayMs: cfg.replyDelayMinMs ?? this.deps.env.REPLY_DELAY_MIN_MS,
-        maxDelayMs: cfg.replyDelayMaxMs ?? this.deps.env.REPLY_DELAY_MAX_MS,
+        minDelayMs: timing.replyDelayMinMs,
+        maxDelayMs: timing.replyDelayMaxMs,
+        typingMsPerChar: timing.typingMsPerChar,
       },
       isCancelled,
     });
 
-    for (const sentText of result.sentBubbles) {
+    const batchTextById = new Map(batch.map((m) => [m.messageId, m.text]));
+    const sentRecords =
+      result.sentRecords ?? result.sentBubbles.map((text) => ({ text, quotedMessageId: undefined, messageId: undefined }));
+
+    for (const record of sentRecords) {
+      const quotedText = record.quotedMessageId ? batchTextById.get(record.quotedMessageId) : undefined;
       await this.deps.repo.appendMessage({
         contactId: contact.id,
         role: 'assistant',
-        content: sentText,
+        content: formatOutgoingContentForHistory(record.text, quotedText),
+        externalMessageId: record.messageId ?? null,
       });
     }
 

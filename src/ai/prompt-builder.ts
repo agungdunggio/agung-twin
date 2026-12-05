@@ -50,12 +50,14 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     '{',
     '  "action": "reply" | "escalate" | "reply_and_escalate",',
     '  "bubbles": ["bubble 1", "bubble 2"],',
+    '  "replyTo": [1, null],',
     '  "escalationReason": "alasan singkat jika escalate / reply_and_escalate",',
     '  "newMemories": ["fakta penting baru jika ada, atau array kosong"]',
     '}',
     '',
     'Aturan tambahan:',
     '- Pecah jawaban menjadi 1-3 bubble pendek yang natural seperti chat WA manusia.',
+    '- `replyTo` bersifat opsional: array sejajar dengan `bubbles` berisi nomor urut 1-based pesan di "Pesan Baru yang Baru Saja Masuk" (mis. `1`, `2`) jika bubble tersebut membalas/mengutip pesan tertentu secara spesifik, atau `null` untuk chat biasa. Jangan pakai quote kalau cukup balas normal.',
     '- JANGAN pernah pakai format markdown (bold/bullet/heading) di dalam `bubbles`.',
     '- JANGAN mengaku sebagai AI atau asisten, kecuali kalau ditanya langsung apakah ini bot -> gunakan `action: "escalate"`.',
     '- Jika ada foto atau voice note di pesan terbaru, pahami isinya secara natural dalam balasan.',
@@ -71,9 +73,14 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     return `${speaker}: ${m.content}`;
   });
 
-  const batchLines = currentBatch.map((m) => {
+  const batchLines = currentBatch.map((m, idx) => {
     const mediaTag = m.media ? ` [lampiran ${m.media.kind}]` : '';
-    return `${contact.displayName}: ${m.text}${mediaTag}`;
+    const quotePrefix = m.quoted
+      ? m.quoted.sender === 'self'
+        ? `[membalas pesan Pemilik: "${m.quoted.text}"] `
+        : `[membalas: "${m.quoted.text}"] `
+      : '';
+    return `[${idx + 1}] ${contact.displayName}: ${quotePrefix}${m.text}${mediaTag}`;
   });
 
   const userText = [

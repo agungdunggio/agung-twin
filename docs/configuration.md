@@ -25,10 +25,11 @@ cp .env.example .env
 | `PERSONA_PATH` | `./config/persona.md` | No | Path to your persona instructions |
 | `CONTACTS_PATH` | `./config/contacts.json` | No | Path to your whitelisted contacts JSON |
 | `STYLE_SAMPLES_DIR` | `./data/style-samples` | No | Directory containing imported `.json` chat style samples |
-| `DEBOUNCE_MS` | `12000` | No | Idle wait (ms) after last incoming bubble before generating a reply |
-| `DEBOUNCE_MAX_WAIT_MS` | `60000` | No | Maximum wait (ms) if contact keeps typing continuously |
-| `REPLY_DELAY_MIN_MS` | `10000` | No | Minimum human-like response window (ms) |
-| `REPLY_DELAY_MAX_MS` | `30000` | No | Maximum human-like response window (ms) |
+| `RESPONSE_MODE` | `normal` | No | Response speed preset: `fast` (debounce 3.5s/15s, delay 2-6s, 120ms/char), `normal` (12s/60s, 10-30s, 150ms/char), or `slow` (20s/90s, 35-90s, 185ms/char) |
+| `DEBOUNCE_MS` | Preset | No | Optional idle wait (ms) override after last incoming bubble |
+| `DEBOUNCE_MAX_WAIT_MS` | Preset | No | Optional maximum wait (ms) override if contact keeps typing continuously |
+| `REPLY_DELAY_MIN_MS` | Preset | No | Optional minimum human-like response window (ms) override |
+| `REPLY_DELAY_MAX_MS` | Preset | No | Optional maximum human-like response window (ms) override |
 | `AUTO_PAUSE_MINUTES` | `30` | No | Default pause duration (minutes) when owner replies manually from phone |
 | `HISTORY_LIMIT` | `25` | No | Number of recent messages loaded into prompt context |
 
@@ -54,9 +55,7 @@ Example entry:
     "relationship": "teman dekat / rekan",
     "styleNotes": "Santai, akrab, sering kirim beberapa bubble berturut-turut.",
     "enabled": true,
-    "debounceMs": 12000,
-    "replyDelayMinMs": 10000,
-    "replyDelayMaxMs": 30000,
+    "responseMode": "normal",
     "autoPauseMinutes": 30,
     "styleSampleFile": "target-1.json"
   }
@@ -66,7 +65,7 @@ Example entry:
 ### Field Notes
 - **`externalId`**: Accepts `628xxx@s.whatsapp.net`, `08xxx`, or `+628xxx` (automatically normalized to `@s.whatsapp.net`). Incoming `@lid` messages from that contact are automatically resolved to their canonical `@s.whatsapp.net` JID.
 - **`styleNotes`**: Per-contact tone guidance injected into the prompt (e.g., dialect/formality hints, nicknames, or topics).
-- **Per-contact overrides**: `debounceMs`, `replyDelayMinMs`, `replyDelayMaxMs`, and `autoPauseMinutes` are optional and fall back to `.env` defaults.
+- **Per-contact overrides**: `responseMode` (`fast`, `normal`, `slow`), `debounceMs`, `replyDelayMinMs`, `replyDelayMaxMs`, and `autoPauseMinutes` are optional and fall back to `.env` defaults (or live `!mode` when set).
 - **`styleSampleFile`**: Filename inside `STYLE_SAMPLES_DIR` (e.g., `target-1.json`).
 
 > Restart the bot after editing `config/contacts.json` so updated contacts sync to SQLite.

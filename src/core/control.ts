@@ -1,13 +1,39 @@
 import type { BotRepository } from '../db/repository.js';
 import type { ContactRow } from '../db/schema.js';
+import {
+  getResponseModePreset,
+  parseResponseMode,
+  RESPONSE_MODES,
+  type ResponseMode,
+} from './response-mode.js';
 
 const GLOBAL_PAUSE_KEY = 'global_paused';
+const RESPONSE_MODE_KEY = 'response_mode';
+
+function formatModeSummary(mode: ResponseMode): string {
+  const preset = getResponseModePreset(mode);
+  return `${mode} (debounce ${preset.debounceMs / 1000}s, delay ${preset.replyDelayMinMs / 1000}-${preset.replyDelayMaxMs / 1000}s)`;
+}
 
 export class ControlService {
   constructor(
     private readonly repo: BotRepository,
-    private readonly defaultAutoPauseMinutes: number
+    private readonly defaultAutoPauseMinutes: number,
+    private readonly defaultResponseMode: ResponseMode = 'normal'
   ) {}
+
+  async getLiveResponseMode(): Promise<ResponseMode | undefined> {
+    const val = await this.repo.getBotState(RESPONSE_MODE_KEY);
+    return parseResponseMode(val);
+  }
+
+  async getResponseMode(): Promise<ResponseMode> {
+    return (await this.getLiveResponseMode()) ?? this.defaultResponseMode;
+  }
+
+  async setResponseMode(mode: ResponseMode, now = Date.now()): Promise<void> {
+    await this.repo.setBotState(RESPONSE_MODE_KEY, mode, now);
+  }
 
   async isGlobalPaused(): Promise<boolean> {
     const val = await this.repo.getBotState(GLOBAL_PAUSE_KEY);
@@ -51,7 +77,8 @@ export class ControlService {
     if (cmd === '!help') {
       return [
         '*agung-twin commands:*',
-        '• `!status` — cek status bot & daftar kontak',
+        '• `!status` — cek status bot, mode respon & daftar kontak',
+        '• `!mode [fast|normal|slow]` — cek atau ubah kecepatan respon live',
         '• `!pause [menit]` — pause semua auto-reply (atau `!pause <nama/id> [menit]`)',
         '• `!resume` — aktifkan lagi semua (atau `!resume <nama/id>`)',
         '• `!help` — tampilkan bantuan ini',
@@ -59,10 +86,14 @@ export class ControlService {
     }
 
     if (cmd === '!status') {
-      const globalPaused = await this.isGlobalPaused();
-      const allContacts = await this.repo.listContacts();
+      const [globalPaused, mode, allContacts] = await Promise.all([
+        this.isGlobalPaused(),
+        this.getResponseMode(),
+        this.repo.listContacts(),
+      ]);
       const lines = [
         `*Status agung-twin:* ${globalPaused ? 'PAUSED (global)' : 'AKTIF'}`,
+        `Mode respon: ${formatModeSummary(mode)}`,
         `Target (${allContacts.length}):`,
       ];
 
@@ -79,6 +110,10 @@ export class ControlService {
       return lines.join('\n');
     }
 
+    if (cmd === '!mode') {
+      return this.handleModeCommand(parts.slice(1), now);
+    }
+
     if (cmd === '!pause') {
       return this.handlePauseCommand(parts.slice(1), now);
     }
@@ -88,6 +123,24 @@ export class ControlService {
     }
 
     return 'Command tidak dikenal. Ketik `!help` untuk melihat daftar command.';
+  }
+
+  private async handleModeCommand(args: string[], now: number): Promise<string> {
+    if (args.length === 0) {
+      const current = await this.getResponseMode();
+      return [
+        `Mode respon aktif: *${formatModeSummary(current)}*`,
+        `Pilihan: ${RESPONSE_MODES.join(', ')} (contoh: \`!mode fast\`)`,
+      ].join('\n');
+    }
+
+    const parsed = parseResponseMode(args[0]);
+    if (!parsed) {
+      return `Mode "${args[0]}" tidak valid. Pilih salah satu: ${RESPONSE_MODES.join(', ')}.`;
+    }
+
+    await this.setResponseMode(parsed, now);
+    return `Mode respon diubah ke *${formatModeSummary(parsed)}*.`;
   }
 
   private async handlePauseCommand(args: string[], now: number): Promise<string> {

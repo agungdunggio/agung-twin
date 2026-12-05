@@ -48,4 +48,34 @@ describe('ControlService', () => {
     await control.handleCommand('!resume', now);
     expect(await control.isGlobalPaused()).toBe(false);
   });
+
+  it('handles !mode fast|normal|slow, persists to bot_state, and displays in !status & !help', async () => {
+    const now = 1_700_000_000_000;
+
+    expect(await control.getLiveResponseMode()).toBeUndefined();
+    expect(await control.getResponseMode()).toBe('normal');
+
+    const queryReply = await control.handleCommand('!mode', now);
+    expect(queryReply).toContain('normal');
+    expect(queryReply).toContain('fast, normal, slow');
+
+    const fastReply = await control.handleCommand('!mode fast', now);
+    expect(fastReply).toContain('fast');
+    expect(await control.getLiveResponseMode()).toBe('fast');
+    expect(await control.getResponseMode()).toBe('fast');
+
+    const statusReply = await control.handleCommand('!status', now);
+    expect(statusReply).toContain('Mode respon: fast');
+
+    const helpReply = await control.handleCommand('!help', now);
+    expect(helpReply).toContain('!mode [fast|normal|slow]');
+
+    const invalidReply = await control.handleCommand('!mode turbo', now);
+    expect(invalidReply).toContain('tidak valid');
+    expect(await control.getLiveResponseMode()).toBe('fast');
+
+    const slowReply = await control.handleCommand('!mode slow', now);
+    expect(slowReply).toContain('slow');
+    expect(await repo.getBotState('response_mode')).toBe('slow');
+  });
 });

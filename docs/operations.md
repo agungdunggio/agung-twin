@@ -35,7 +35,8 @@ Send commands in WhatsApp **Message Yourself / Note-to-Self** (chatting with you
 
 | Command | Effect |
 | :--- | :--- |
-| `!status` | Show global status (`AKTIF` / `PAUSED`) and per-contact pause timers |
+| `!status` | Show global status (`AKTIF` / `PAUSED`), active response mode, and per-contact pause timers |
+| `!mode [fast\|normal\|slow]` | Check or switch live response speed mode (`fast`, `normal`, `slow`) |
 | `!pause` | Pause all auto-replies globally |
 | `!pause 60` | Pause all contacts for 60 minutes |
 | `!pause target-1 30` | Pause a specific contact (by `id`, `displayName`, or `externalId`) for 30 minutes |

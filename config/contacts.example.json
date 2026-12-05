@@ -7,9 +7,7 @@
     "relationship": "teman dekat / pasangan / rekan",
     "styleNotes": "Santai, akrab, sering kirim beberapa bubble berturut-turut.",
     "enabled": true,
-    "debounceMs": 12000,
-    "replyDelayMinMs": 10000,
-    "replyDelayMaxMs": 30000,
+    "responseMode": "normal",
     "autoPauseMinutes": 30,
     "styleSampleFile": "target-1.json"
   }

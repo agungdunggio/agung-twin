@@ -5,6 +5,16 @@ export interface MediaAttachment {
   caption?: string;
 }
 
+export interface QuotedMessageContext {
+  messageId?: string;
+  text: string;
+  sender?: 'self' | 'contact' | 'unknown';
+}
+
+export interface SendTextOptions {
+  quotedMessageId?: string;
+}
+
 export interface IncomingMessage {
   channel: string;
   chatId: string;
@@ -13,6 +23,7 @@ export interface IncomingMessage {
   text: string;
   media?: MediaAttachment;
   mediaType?: 'image' | 'audio' | 'sticker';
+  quoted?: QuotedMessageContext;
   timestamp: number;
   isGroup: boolean;
 }
@@ -51,7 +62,7 @@ export interface ChannelAdapter {
   stop(): Promise<void>;
   markAsRead(chatId: string, messageIds: string[]): Promise<void>;
   setTyping(chatId: string, isTyping: boolean): Promise<void>;
-  sendText(chatId: string, text: string): Promise<string | undefined>;
+  sendText(chatId: string, text: string, options?: SendTextOptions): Promise<string | undefined>;
   sendOwnerAlert(text: string): Promise<void>;
   setHandlers(handlers: ChannelHandlers): void;
 }

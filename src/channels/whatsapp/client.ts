@@ -9,7 +9,7 @@ import {
 } from '@whiskeysockets/baileys';
 import type { Logger } from 'pino';
 import qrcode from 'qrcode-terminal';
-import type { ChannelAdapter, ChannelHandlers } from '../types.js';
+import type { ChannelAdapter, ChannelHandlers, QuotedMessageContext, SendTextOptions } from '../types.js';
 import { isLidJid, resolveCanonicalJid, stripDeviceSuffix } from './jid.js';
 import { extractTextFromWAMessage, extractWhatsAppContent } from './media.js';
 
@@ -17,9 +17,11 @@ export interface WhatsAppAdapterOptions {
   authDir: string;
   watchJids: string[];
   logger: Logger;
+  maxRawMessageCache?: number;
 }
 
 const MAX_TRACKED_SENT_IDS = 500;
+const MAX_CACHED_RAW_MESSAGES = 500;
 
 export class WhatsAppAdapter implements ChannelAdapter {
   readonly name = 'whatsapp';
@@ -36,6 +38,8 @@ export class WhatsAppAdapter implements ChannelAdapter {
   private readonly preferredRemoteJid = new Map<string, string>();
   private readonly incomingJidByMessageId = new Map<string, string>();
   private readonly incomingJidQueue: string[] = [];
+  private readonly incomingRawMessages = new Map<string, WAMessage>();
+  private readonly incomingRawMessageQueue: string[] = [];
 
   constructor(private readonly options: WhatsAppAdapterOptions) {}
 
@@ -77,12 +81,21 @@ export class WhatsAppAdapter implements ChannelAdapter {
     await this.sock.sendPresenceUpdate(isTyping ? 'composing' : 'paused', targetJid);
   }
 
-  async sendText(chatId: string, text: string): Promise<string | undefined> {
+  async sendText(
+    chatId: string,
+    text: string,
+    options?: SendTextOptions
+  ): Promise<string | undefined> {
     if (!this.sock) {
       throw new Error('WhatsApp socket is not connected');
     }
     const targetJid = this.preferredRemoteJid.get(chatId) ?? chatId;
-    const sent = await this.sock.sendMessage(targetJid, { text });
+    const quoted = options?.quotedMessageId
+      ? this.incomingRawMessages.get(options.quotedMessageId)
+      : undefined;
+    const sent = quoted
+      ? await this.sock.sendMessage(targetJid, { text }, { quoted })
+      : await this.sock.sendMessage(targetJid, { text });
     const id = sent?.key?.id ?? undefined;
     if (id) {
       this.trackBotSentId(id);
@@ -124,6 +137,38 @@ export class WhatsAppAdapter implements ChannelAdapter {
       const oldest = this.incomingJidQueue.shift();
       if (oldest) this.incomingJidByMessageId.delete(oldest);
     }
+  }
+
+  private trackIncomingRawMessage(messageId: string, msg: WAMessage): void {
+    const limit = Math.max(1, this.options.maxRawMessageCache ?? MAX_CACHED_RAW_MESSAGES);
+    if (this.incomingRawMessages.has(messageId)) {
+      this.incomingRawMessages.set(messageId, msg);
+      return;
+    }
+    this.incomingRawMessages.set(messageId, msg);
+    this.incomingRawMessageQueue.push(messageId);
+    while (this.incomingRawMessageQueue.length > limit) {
+      const oldest = this.incomingRawMessageQueue.shift();
+      if (oldest) this.incomingRawMessages.delete(oldest);
+    }
+  }
+
+  private async resolveQuotedSender(
+    sock: WASocket,
+    participant: string | undefined,
+    chatId: string,
+    cleanRawJid: string
+  ): Promise<QuotedMessageContext['sender']> {
+    if (!participant) return 'unknown';
+    const cleanParticipant = stripDeviceSuffix(participant);
+    const resolvedParticipant = await this.resolveChatId(sock, cleanParticipant);
+    if (this.ownJids.has(cleanParticipant) || this.ownJids.has(resolvedParticipant)) {
+      return 'self';
+    }
+    if (resolvedParticipant === chatId || cleanParticipant === cleanRawJid) {
+      return 'contact';
+    }
+    return 'unknown';
   }
 
   private async resolveChatId(sock: WASocket, rawJid: string, altJid?: string | null): Promise<string> {
@@ -298,6 +343,22 @@ export class WhatsAppAdapter implements ChannelAdapter {
     if (!rawJid.endsWith('@g.us')) {
       this.preferredRemoteJid.set(chatId, cleanRawJid);
       this.trackIncomingJid(messageId, cleanRawJid);
+      this.trackIncomingRawMessage(messageId, msg);
+    }
+
+    let quoted: QuotedMessageContext | undefined;
+    if (extracted.quoted) {
+      const sender = await this.resolveQuotedSender(
+        sock,
+        extracted.quoted.participant,
+        chatId,
+        cleanRawJid
+      );
+      quoted = {
+        messageId: extracted.quoted.stanzaId,
+        text: extracted.quoted.text,
+        sender,
+      };
     }
 
     const tsRaw = msg.messageTimestamp;
@@ -312,6 +373,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
       text: extracted.text,
       media: extracted.media,
       mediaType: extracted.mediaType,
+      quoted,
       timestamp,
       isGroup: rawJid.endsWith('@g.us'),
     });

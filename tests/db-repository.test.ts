@@ -197,4 +197,58 @@ describe('BotRepository', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('adds only missing closeness column when legacy contacts table already has language_style', async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'agung-twin-db-partial-migration-'));
+    const dbFile = join(tmpDir, 'partial.db');
+    const dbUrl = `file:${dbFile}`;
+
+    let legacyClient: ReturnType<typeof createClient> | undefined;
+    let migratedHandle: DatabaseHandle | undefined;
+
+    try {
+      legacyClient = createClient({ url: dbUrl });
+      await legacyClient.execute(`
+        CREATE TABLE contacts (
+          id TEXT PRIMARY KEY NOT NULL,
+          channel TEXT NOT NULL,
+          external_id TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL,
+          relationship TEXT NOT NULL,
+          style_notes TEXT NOT NULL DEFAULT '',
+          language_style TEXT NOT NULL DEFAULT 'auto',
+          enabled INTEGER NOT NULL DEFAULT 1,
+          paused_until INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      `);
+      await legacyClient.execute({
+        sql: `INSERT INTO contacts (id, channel, external_id, display_name, relationship, style_notes, language_style, enabled, paused_until, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: ['partial-1', 'whatsapp', '628444@s.whatsapp.net', 'Tono', 'teman', 'santai', 'local', 1, null, 100, 100],
+      });
+      legacyClient.close();
+      legacyClient = undefined;
+
+      migratedHandle = await createDatabase(dbUrl);
+      const pragmaInfo = await migratedHandle.client.execute('PRAGMA table_info(contacts)');
+      const columnNames = pragmaInfo.rows.map((row) => String(row.name ?? row[1] ?? ''));
+      expect(columnNames).toContain('language_style');
+      expect(columnNames).toContain('closeness');
+
+      const migratedRepo = new BotRepository(migratedHandle.db);
+      const contact = await migratedRepo.getContactById('partial-1');
+      expect(contact).toMatchObject({
+        id: 'partial-1',
+        displayName: 'Tono',
+        languageStyle: 'local',
+        closeness: 'normal',
+      });
+    } finally {
+      legacyClient?.close();
+      migratedHandle?.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

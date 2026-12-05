@@ -85,4 +85,42 @@ describe('contactConfigSchema & loadContactsConfig', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('preserves optional per-contact overrides alongside default and explicit dialect/closeness profiles', () => {
+    const withDefaults = contactConfigSchema.parse({
+      ...baseContact,
+      responseMode: 'fast',
+      debounceMs: 2_500,
+      replyDelayMinMs: 1_000,
+      replyDelayMaxMs: 3_000,
+      autoPauseMinutes: 15,
+      styleSampleFile: 'target-1.json',
+    });
+
+    expect(withDefaults).toMatchObject({
+      languageStyle: 'auto',
+      closeness: 'normal',
+      responseMode: 'fast',
+      debounceMs: 2_500,
+      replyDelayMinMs: 1_000,
+      replyDelayMaxMs: 3_000,
+      autoPauseMinutes: 15,
+      styleSampleFile: 'target-1.json',
+    });
+
+    const withExplicit = contactConfigSchema.parse({
+      ...baseContact,
+      languageStyle: 'general',
+      closeness: 'distant',
+      responseMode: 'slow',
+      autoPauseMinutes: 45,
+    });
+
+    expect(withExplicit).toMatchObject({
+      languageStyle: 'general',
+      closeness: 'distant',
+      responseMode: 'slow',
+      autoPauseMinutes: 45,
+    });
+  });
 });

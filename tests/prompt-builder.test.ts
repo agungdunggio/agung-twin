@@ -167,4 +167,75 @@ describe('buildReplyPrompt', () => {
     expect(userText).toContain('[2] Budi: jadi ketemuan jam 7?');
     expect(userText).not.toContain('Catatan batch: hanya ada 1 pesan masuk');
   });
+
+  it('combines auto dialect inference, close profile, styleSamples, memories, and single-message replyTo note', () => {
+    const sharedInput = {
+      ...baseInput,
+      contact: {
+        ...baseInput.contact,
+        languageStyle: 'auto' as const,
+        closeness: 'close' as const,
+      },
+      memories: ['Biasa ngobrol santai soal kopi'],
+      styleSamples: {
+        stats: {
+          totalOwnerMessages: 10,
+          avgCharsPerBubble: 18,
+          multiBubbleRatio: 0.3,
+          lowercaseRatio: 0.9,
+          topWords: ['iya', 'aman', 'gas'],
+        },
+        examples: [
+          {
+            contactBubbles: ['ngopi yuk'],
+            ownerBubbles: ['gas jam 5'],
+          },
+        ],
+      },
+    };
+
+    const single = buildReplyPrompt(sharedInput);
+    expect(single.systemInstruction).toContain('## Profil Lawan Bicara');
+    expect(single.systemInstruction).toContain('- Mode bahasa / dialek: auto');
+    expect(single.systemInstruction).toContain('- Tingkat kedekatan: close');
+    expect(single.systemInstruction).toContain('## Statistik & Contoh Gaya Ketik Asli Pemilik Akun');
+    expect(single.systemInstruction).toContain('## Memori Jangka Panjang tentang Lawan Bicara');
+    expect(single.systemInstruction).toContain('- Biasa ngobrol santai soal kopi');
+    expect(single.systemInstruction).toContain('Aturan mode bahasa (auto)');
+    expect(single.userText).toContain('Catatan batch: hanya ada 1 pesan masuk, jadi `replyTo` WAJIB `null`');
+
+    const multi = buildReplyPrompt({
+      ...sharedInput,
+      currentBatch: [
+        ...sharedInput.currentBatch,
+        {
+          channel: 'whatsapp',
+          chatId: '6280000000000@s.whatsapp.net',
+          messageId: 'm2',
+          text: 'jam 5 ya',
+          timestamp: 2500,
+          isGroup: false,
+        },
+      ],
+    });
+    expect(multi.userText).not.toContain('Catatan batch: hanya ada 1 pesan masuk');
+  });
+
+  it('safely defaults to auto and normal when contact languageStyle or closeness are undefined at runtime', () => {
+    const legacyShapeContact = {
+      ...baseInput.contact,
+      languageStyle: undefined,
+      closeness: undefined,
+    } as unknown as ReplyGenerationInput['contact'];
+
+    const { systemInstruction } = buildReplyPrompt({
+      ...baseInput,
+      contact: legacyShapeContact,
+    });
+
+    expect(systemInstruction).toContain('- Mode bahasa / dialek: auto');
+    expect(systemInstruction).toContain('- Tingkat kedekatan: normal');
+    expect(systemInstruction).toContain('Aturan mode bahasa (auto)');
+    expect(systemInstruction).toContain('Aturan tingkat kedekatan (normal)');
+  });
 });

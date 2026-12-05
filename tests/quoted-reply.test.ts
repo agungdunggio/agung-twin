@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { WAMessage, WASocket } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -172,74 +175,79 @@ describe('Quoted replies (media extraction, PromptBuilder, AI schema, WA client,
   });
 
   it('caches bounded raw WAMessages in WhatsAppAdapter and sends { quoted }', async () => {
-    const adapter = new WhatsAppAdapter({
-      authDir: './data/auth-test',
-      watchJids: ['6280000000000@s.whatsapp.net'],
-      logger: pino({ level: 'silent' }),
-      maxRawMessageCache: 2,
-    });
+    const tmpAuthDir = mkdtempSync(join(tmpdir(), 'agung-twin-wa-test-'));
+    try {
+      const adapter = new WhatsAppAdapter({
+        authDir: tmpAuthDir,
+        watchJids: ['6280000000000@s.whatsapp.net'],
+        logger: pino({ level: 'silent' }),
+        maxRawMessageCache: 2,
+      });
 
-    const received: IncomingMessage[] = [];
-    adapter.setHandlers({
-      onIncomingMessage: (msg) => {
-        received.push(msg);
-      },
-    });
+      const received: IncomingMessage[] = [];
+      adapter.setHandlers({
+        onIncomingMessage: (msg) => {
+          received.push(msg);
+        },
+      });
 
-    await adapter.start();
-    const connUpdate = mockSocketEvHandlers.get('connection.update');
-    await connUpdate?.({ connection: 'open' });
+      await adapter.start();
+      const connUpdate = mockSocketEvHandlers.get('connection.update');
+      await connUpdate?.({ connection: 'open' });
 
-    const upsert = mockSocketEvHandlers.get('messages.upsert');
-    const mkMsg = (id: string, text: string, quoteText?: string): WAMessage =>
-      ({
-        key: { id, remoteJid: '6280000000000@s.whatsapp.net', fromMe: false },
-        message: quoteText
-          ? {
-              extendedTextMessage: {
-                text,
-                contextInfo: {
-                  stanzaId: 'prev',
-                  participant: '6289990000000@s.whatsapp.net',
-                  quotedMessage: { conversation: quoteText },
+      const upsert = mockSocketEvHandlers.get('messages.upsert');
+      const mkMsg = (id: string, text: string, quoteText?: string): WAMessage =>
+        ({
+          key: { id, remoteJid: '6280000000000@s.whatsapp.net', fromMe: false },
+          message: quoteText
+            ? {
+                extendedTextMessage: {
+                  text,
+                  contextInfo: {
+                    stanzaId: 'prev',
+                    participant: '6289990000000@s.whatsapp.net',
+                    quotedMessage: { conversation: quoteText },
+                  },
                 },
-              },
-            }
-          : { conversation: text },
-        messageTimestamp: 1700000000,
-      }) as unknown as WAMessage;
+              }
+            : { conversation: text },
+          messageTimestamp: 1700000000,
+        }) as unknown as WAMessage;
 
-    const raw1 = mkMsg('id-1', 'satu');
-    const raw2 = mkMsg('id-2', 'dua', 'pertanyaan pemilik');
-    const raw3 = mkMsg('id-3', 'tiga');
+      const raw1 = mkMsg('id-1', 'satu');
+      const raw2 = mkMsg('id-2', 'dua', 'pertanyaan pemilik');
+      const raw3 = mkMsg('id-3', 'tiga');
 
-    await upsert?.({ type: 'notify', messages: [raw1, raw2, raw3] });
+      await upsert?.({ type: 'notify', messages: [raw1, raw2, raw3] });
 
-    expect(received).toHaveLength(3);
-    expect(received[1]?.quoted).toEqual({
-      messageId: 'prev',
-      text: 'pertanyaan pemilik',
-      sender: 'self',
-    });
+      expect(received).toHaveLength(3);
+      expect(received[1]?.quoted).toEqual({
+        messageId: 'prev',
+        text: 'pertanyaan pemilik',
+        sender: 'self',
+      });
 
-    mockSocketSendMessage.mockResolvedValue({ key: { id: 'sent-1' } });
-    // id-2 is still in cache (limit=2, holds id-2 and id-3)
-    await adapter.sendText('6280000000000@s.whatsapp.net', 'balas dua', {
-      quotedMessageId: 'id-2',
-    });
-    expect(mockSocketSendMessage).toHaveBeenLastCalledWith(
-      '6280000000000@s.whatsapp.net',
-      { text: 'balas dua' },
-      { quoted: raw2 }
-    );
+      mockSocketSendMessage.mockResolvedValue({ key: { id: 'sent-1' } });
+      // id-2 is still in cache (limit=2, holds id-2 and id-3)
+      await adapter.sendText('6280000000000@s.whatsapp.net', 'balas dua', {
+        quotedMessageId: 'id-2',
+      });
+      expect(mockSocketSendMessage).toHaveBeenLastCalledWith(
+        '6280000000000@s.whatsapp.net',
+        { text: 'balas dua' },
+        { quoted: raw2 }
+      );
 
-    // id-1 was evicted when id-3 arrived, so it falls back to normal send without throwing
-    await adapter.sendText('6280000000000@s.whatsapp.net', 'balas satu', {
-      quotedMessageId: 'id-1',
-    });
-    expect(mockSocketSendMessage).toHaveBeenLastCalledWith('6280000000000@s.whatsapp.net', {
-      text: 'balas satu',
-    });
+      // id-1 was evicted when id-3 arrived, so it falls back to normal send without throwing
+      await adapter.sendText('6280000000000@s.whatsapp.net', 'balas satu', {
+        quotedMessageId: 'id-1',
+      });
+      expect(mockSocketSendMessage).toHaveBeenLastCalledWith('6280000000000@s.whatsapp.net', {
+        text: 'balas satu',
+      });
+    } finally {
+      rmSync(tmpAuthDir, { recursive: true, force: true });
+    }
   });
 
   describe('BotOrchestrator integration (quoted replies + live !mode)', () => {

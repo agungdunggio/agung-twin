@@ -229,4 +229,39 @@ describe('HumanReplySender', () => {
     expect(cancelResult.cancelled).toBe(true);
     expect(events).toEqual(['read']);
   });
+
+  it('uses resolveQuotedMessageId dynamically right before sendText and records it in sentRecords', async () => {
+    const sentCalls: Array<{ text: string; quotedMessageId?: string }> = [];
+    let newerMessageArrived = false;
+
+    const sender = new HumanReplySender({
+      random: () => 0.5,
+      sleep: async () => {
+        newerMessageArrived = true;
+      },
+    });
+
+    const result = await sender.send({
+      channel: {
+        markAsRead: async () => undefined,
+        setTyping: async () => undefined,
+        sendText: async (_chatId, text, options) => {
+          sentCalls.push({ text, quotedMessageId: options?.quotedMessageId });
+          return `out-${sentCalls.length}`;
+        },
+      },
+      chatId: '628111@s.whatsapp.net',
+      incomingMessageIds: ['m1'],
+      bubbles: ['lgi d rmh'],
+      resolveQuotedMessageId: (bubbleIndex, initialQuotedMessageId) => {
+        if (initialQuotedMessageId) return initialQuotedMessageId;
+        return bubbleIndex === 0 && newerMessageArrived ? 'm1' : undefined;
+      },
+      timing: { minDelayMs: 2_000, maxDelayMs: 2_000, typingMsPerChar: 120 },
+      isCancelled: () => false,
+    });
+
+    expect(sentCalls).toEqual([{ text: 'lgi d rmh', quotedMessageId: 'm1' }]);
+    expect(result.sentRecords).toEqual([{ text: 'lgi d rmh', quotedMessageId: 'm1', messageId: 'out-1' }]);
+  });
 });

@@ -7,6 +7,12 @@ export const contacts = sqliteTable('contacts', {
   displayName: text('display_name').notNull(),
   relationship: text('relationship').notNull(),
   styleNotes: text('style_notes').notNull().default(''),
+  languageStyle: text('language_style', { enum: ['local', 'general', 'auto'] })
+    .notNull()
+    .default('auto'),
+  closeness: text('closeness', { enum: ['close', 'normal', 'distant'] })
+    .notNull()
+    .default('normal'),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
   pausedUntil: integer('paused_until'),
   createdAt: integer('created_at').notNull(),

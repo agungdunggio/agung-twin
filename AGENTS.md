@@ -64,3 +64,21 @@ pnpm type-check   # Must pass with 0 TypeScript errors
 pnpm test         # Must pass all Vitest unit tests
 pnpm build        # Must compile cleanly to dist/
 ```
+
+---
+
+## 5. Release & Semantic Versioning
+
+Every release PR from `dev` to `main` MUST determine and bump the Semantic Version (`MAJOR.MINOR.PATCH`) in `package.json` and add a dated section in `CHANGELOG.md` before merging:
+
+- **MAJOR** (`X.0.0`): breaking changes (`feat!:` / `BREAKING CHANGE`) or stability milestone.
+- **MINOR** (`0.X.0`): backward-compatible new features (`feat:`).
+- **PATCH** (`0.0.X`): bug fixes (`fix:`) or maintenance/docs-only release updates (`chore:`, `docs:`, `refactor:`, `perf:`).
+
+Release rules:
+1. Release PRs (`dev → main`) MUST include `Closes #<id>` for every resolved issue included in that release so GitHub auto-closes them on merge into `main`.
+2. Merge `dev → main` ONLY with **Create a merge commit** (`--merge`, **NEVER** Squash & Merge, **NEVER** `--delete-branch`) after explicit approval from `@agungdunggio` and green CI (`verify`).
+3. Immediately after merging `dev → main`:
+   - Pull `origin/main`, create and push annotated tag `vX.Y.Z` on `main`.
+   - Publish GitHub Release `Agung Twin vX.Y.Z` via `gh release create vX.Y.Z`.
+   - Fast-forward `dev` to `origin/main` and push `dev` so `dev` and `main` stay synchronized.

@@ -1,8 +1,31 @@
+import type { ContactRow } from '../db/schema.js';
 import type { ReplyGenerationInput } from './types.js';
 
 export interface BuiltPrompt {
   systemInstruction: string;
   userText: string;
+}
+
+function buildLanguageStyleInstruction(languageStyle: ContactRow['languageStyle']): string {
+  switch (languageStyle) {
+    case 'local':
+      return '- Aturan mode bahasa (local): Ikuti mode bahasa/dialek `local` pada persona secara ketat. Jangan beralih ke mode `general` kecuali lawan bicara jelas menggunakan bahasa formal.';
+    case 'general':
+      return '- Aturan mode bahasa (general): Ikuti mode bahasa Indonesia kasual `general` pada persona secara ketat. Jangan mencampur kosakata dialek lokal/daerah.';
+    case 'auto':
+      return '- Aturan mode bahasa (auto): Deteksi otomatis apakah harus memakai mode `local` atau `general` dari persona dengan urutan prioritas: (1) cek catatan gaya khusus (`styleNotes`) dan memori jangka panjang (`memories`), (2) cek kosakata lawan bicara di riwayat chat (`recentHistory`), contoh gaya ketik (`styleSamples`), dan pesan baru (`currentBatch`) — jika jelas memakai penanda dialek lokal/daerah sesuai persona, ikuti mode `local`; jika tidak jelas atau netral, gunakan default aman ke mode `general`. Jika terdeteksi fakta dialek/daerah yang jelas dan belum tersimpan, kamu boleh mencatatnya secara ringkas di `newMemories`.';
+  }
+}
+
+function buildClosenessInstruction(closeness: ContactRow['closeness']): string {
+  switch (closeness) {
+    case 'close':
+      return '- Aturan tingkat kedekatan (close): Patuhi profil kedekatan `close` pada persona saat memilih nada (akrab, hangat, santai), ungkapan menunggu, dan gaya tanya balik.';
+    case 'distant':
+      return '- Aturan tingkat kedekatan (distant): Patuhi profil kedekatan `distant` pada persona saat memilih nada (lebih sopan, rapi, seperlunya, menjaga batas wajar), ungkapan menunggu, dan gaya tanya balik.';
+    case 'normal':
+      return '- Aturan tingkat kedekatan (normal): Patuhi profil kedekatan `normal` pada persona saat memilih nada (ramah, natural, seimbang), ungkapan menunggu, dan gaya tanya balik.';
+  }
 }
 
 export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
@@ -37,6 +60,9 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
       ? memories.map((m) => `- ${m}`).join('\n')
       : '- Belum ada memori tersimpan.';
 
+  const languageStyle = contact.languageStyle ?? 'auto';
+  const closeness = contact.closeness ?? 'normal';
+
   const systemInstruction = [
     'Kamu berperan sebagai digital twin pemilik akun WhatsApp ini sesuai profil persona di bawah.',
     'Tugasmu membalas chat seolah-olah pemilik akun sendiri yang mengetik di HP.',
@@ -46,7 +72,11 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     '## Profil Lawan Bicara',
     `- Nama: ${contact.displayName}`,
     `- Relasi: ${contact.relationship}`,
+    `- Mode bahasa / dialek: ${languageStyle}`,
+    `- Tingkat kedekatan: ${closeness}`,
     `- Catatan gaya khusus: ${contact.styleNotes || '-'}`,
+    buildLanguageStyleInstruction(languageStyle),
+    buildClosenessInstruction(closeness),
     '',
     styleSection,
     '',
@@ -57,15 +87,15 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     'Kembalikan HANYA JSON sesuai skema berikut:',
     '{',
     '  "action": "reply" | "ignore" | "escalate" | "reply_and_escalate",',
-    '  "bubbles": ["bubble 1", "bubble 2"],',
-    '  "replyTo": [1, null],',
+    '  "bubbles": ["balasan singkat 1 bubble"],',
+    '  "replyTo": [null],',
     '  "escalationReason": "alasan singkat jika escalate / reply_and_escalate",',
     '  "newMemories": ["fakta penting baru jika ada, atau array kosong"]',
     '}',
     '',
     'Aturan tambahan:',
-    '- Pecah jawaban menjadi 1-3 bubble pendek yang natural seperti chat WA manusia.',
-    '- `replyTo` bersifat opsional: array sejajar dengan `bubbles` berisi nomor urut 1-based pesan di "Pesan Baru yang Baru Saja Masuk" (mis. `1`, `2`) jika bubble tersebut membalas/mengutip pesan tertentu secara spesifik, atau `null` untuk chat biasa. Jangan pakai quote kalau cukup balas normal.',
+    '- Secara default balas dengan 1 bubble ringkas untuk jawaban singkat/sederhana. Hanya pecah menjadi 2 (maksimal 3) bubble pendek jika benar-benar menjawab beberapa poin terpisah atau ada tambahan pikiran yang natural.',
+    '- `replyTo` bersifat opsional: array sejajar dengan `bubbles` berisi nomor urut 1-based pesan di "Pesan Baru yang Baru Saja Masuk" (mis. `1`, `2`) atau `null` untuk chat biasa. Saat hanya ada 1 pesan masuk, `replyTo` WAJIB `null` (balas langsung tanpa quote). Hanya gunakan nomor `replyTo` saat ada lebih dari 1 pesan masuk untuk membedakan bubble tertentu yang dituju.',
     '- JANGAN pernah pakai format markdown (bold/bullet/heading) di dalam `bubbles`.',
     '- JANGAN mengaku sebagai AI atau asisten, kecuali kalau ditanya langsung apakah ini bot -> gunakan `action: "escalate"`.',
     '- Jika ada foto atau voice note di pesan terbaru, pahami isinya secara natural dalam balasan.',
@@ -107,6 +137,11 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
       ]
     : [];
 
+  const singleMessageReplyToNote =
+    currentBatch.length === 1
+      ? ['Catatan batch: hanya ada 1 pesan masuk, jadi `replyTo` WAJIB `null` (balas langsung tanpa quote).', '']
+      : [];
+
   const userText = [
     '### Riwayat Chat Terakhir:',
     historyLines.length > 0 ? historyLines.join('\n') : '(kosong)',
@@ -115,6 +150,7 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     batchHeading,
     batchLines.join('\n'),
     '',
+    ...singleMessageReplyToNote,
     'Buat keputusan & balasan sekarang dalam JSON.',
   ].join('\n');
 

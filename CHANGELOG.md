@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+### Added
+- Realistic word/character typing pacing, incoming/outgoing WhatsApp quoted replies, and `fast`/`normal`/`slow` response modes via `!mode` (#12, #14).
+- Post-pause smart catch-up reply for unanswered messages and AI `action: "ignore"` for pure conversation closers (#13, #16).
+- Contact `languageStyle` (`local` / `general` / `auto`) and `closeness` (`close` / `normal` / `distant`) profiles with automatic dialect inference and backward-compatible SQLite migration (#19, #21).
+- Project-scoped `workspace-cleanup` Antigravity agent skill with dry-run-first cleanup script and Vitest integration suite (#22, #23).
+- Repository 1-bit icon in README headers (#9, #10), GitHub Actions CI verification workflow, and Dependabot configuration (#1, #2).
+
+### Changed
+- Default replies to a single concise bubble for simple single messages and suppress quoted replies (`replyTo`) when the incoming batch contains only 1 message (#18, #20).
+- Documented mandatory release & Semantic Versioning workflow (`major` / `minor` / `patch`, `package.json`, `CHANGELOG.md`, git tag, and GitHub Release) in `AGENTS.md`, `GEMINI.md`, and `CLAUDE.md`.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

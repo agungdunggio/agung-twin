@@ -20,6 +20,8 @@ const INIT_STATEMENTS = [
     display_name TEXT NOT NULL,
     relationship TEXT NOT NULL,
     style_notes TEXT NOT NULL DEFAULT '',
+    language_style TEXT NOT NULL DEFAULT 'auto',
+    closeness TEXT NOT NULL DEFAULT 'normal',
     enabled INTEGER NOT NULL DEFAULT 1,
     paused_until INTEGER,
     created_at INTEGER NOT NULL,
@@ -50,6 +52,25 @@ const INIT_STATEMENTS = [
   )`,
 ];
 
+async function ensureContactsColumns(client: Client): Promise<void> {
+  const info = await client.execute('PRAGMA table_info(contacts)');
+  const columns = new Set(
+    info.rows.map((row) => String(row.name ?? row[1] ?? ''))
+  );
+
+  if (!columns.has('language_style')) {
+    await client.execute(
+      `ALTER TABLE contacts ADD COLUMN language_style TEXT NOT NULL DEFAULT 'auto'`
+    );
+  }
+
+  if (!columns.has('closeness')) {
+    await client.execute(
+      `ALTER TABLE contacts ADD COLUMN closeness TEXT NOT NULL DEFAULT 'normal'`
+    );
+  }
+}
+
 export async function createDatabase(databaseUrl: string): Promise<DatabaseHandle> {
   if (databaseUrl.startsWith('file:')) {
     const filePath = databaseUrl.slice('file:'.length);
@@ -62,6 +83,7 @@ export async function createDatabase(databaseUrl: string): Promise<DatabaseHandl
   for (const sql of INIT_STATEMENTS) {
     await client.execute(sql);
   }
+  await ensureContactsColumns(client);
 
   const db = drizzle(client, { schema });
   return {

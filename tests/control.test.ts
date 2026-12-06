@@ -18,6 +18,8 @@ describe('ControlService', () => {
       displayName: 'Rina',
       relationship: 'teman',
       styleNotes: '',
+      languageStyle: 'auto',
+      closeness: 'normal',
       enabled: true,
     });
     control = new ControlService(repo, 30);

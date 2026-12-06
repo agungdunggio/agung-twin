@@ -2,6 +2,12 @@ import { access, readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { responseModeSchema } from '../core/response-mode.js';
 
+export const contactLanguageStyleSchema = z.enum(['local', 'general', 'auto']);
+export type ContactLanguageStyle = z.infer<typeof contactLanguageStyleSchema>;
+
+export const contactClosenessSchema = z.enum(['close', 'normal', 'distant']);
+export type ContactCloseness = z.infer<typeof contactClosenessSchema>;
+
 export const contactConfigSchema = z.object({
   id: z.string().min(1),
   channel: z.enum(['whatsapp']).default('whatsapp'),
@@ -9,6 +15,8 @@ export const contactConfigSchema = z.object({
   displayName: z.string().min(1),
   relationship: z.string().min(1),
   styleNotes: z.string().default(''),
+  languageStyle: contactLanguageStyleSchema.default('auto'),
+  closeness: contactClosenessSchema.default('normal'),
   enabled: z.boolean().default(true),
   responseMode: responseModeSchema.optional(),
   debounceMs: z.number().int().min(500).optional(),

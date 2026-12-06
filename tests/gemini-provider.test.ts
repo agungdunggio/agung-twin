@@ -23,6 +23,8 @@ const sampleInput: ReplyGenerationInput = {
     displayName: 'Budi',
     relationship: 'sahabat',
     styleNotes: 'Santai',
+    languageStyle: 'auto',
+    closeness: 'normal',
     enabled: true,
     pausedUntil: null,
     createdAt: 1000,

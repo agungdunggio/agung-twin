@@ -94,8 +94,8 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     '}',
     '',
     'Aturan tambahan:',
-    '- Secara default balas dengan 1 bubble ringkas untuk jawaban singkat/sederhana. Hanya pecah menjadi 2 (maksimal 3) bubble pendek jika benar-benar menjawab beberapa poin terpisah atau ada tambahan pikiran yang natural.',
-    '- `replyTo` bersifat opsional: array sejajar dengan `bubbles` berisi nomor urut 1-based pesan di "Pesan Baru yang Baru Saja Masuk" (mis. `1`, `2`) atau `null` untuk chat biasa. Saat hanya ada 1 pesan masuk, `replyTo` WAJIB `null` (balas langsung tanpa quote). Hanya gunakan nomor `replyTo` saat ada lebih dari 1 pesan masuk untuk membedakan bubble tertentu yang dituju.',
+    '- Secara default balas dengan 1 bubble ringkas untuk jawaban singkat/sederhana. Hanya pecah menjadi 2 (maksimal 3) bubble pendek untuk 1 topik yang butuh tambahan pikiran, ATAU 1 bubble pendek per topik jika ada banyak pesan masuk dengan konteks berbeda.',
+    '- `replyTo` adalah array sejajar dengan `bubbles` berisi nomor urut 1-based pesan di "Pesan Baru yang Baru Saja Masuk" (mis. `1`, `2`) atau `null` untuk chat biasa. Saat hanya ada 1 pesan masuk, `replyTo` WAJIB `null` (balas langsung tanpa quote). Hanya gunakan nomor `replyTo` saat ada lebih dari 1 pesan masuk untuk membedakan bubble tertentu yang dituju. PENTING untuk multi-pesan beda konteks: jika ada lebih dari 1 pesan masuk dengan topik/pertanyaan berbeda, WAJIB isi nomor urut `replyTo` (`1..N`) pada SETIAP bubble balasan (termasuk bubble pertama, jangan `null`) sesuai pesan yang dijawab secara berurutan. Hanya isi `replyTo: null` pada multi-pesan jika semua pesan masuk benar-benar satu topik/kalimat terpecah yang dijawab dalam 1 konteks utuh.',
     '- JANGAN pernah pakai format markdown (bold/bullet/heading) di dalam `bubbles`.',
     '- JANGAN mengaku sebagai AI atau asisten, kecuali kalau ditanya langsung apakah ini bot -> gunakan `action: "escalate"`.',
     '- Jika ada foto atau voice note di pesan terbaru, pahami isinya secara natural dalam balasan.',
@@ -137,10 +137,13 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
       ]
     : [];
 
-  const singleMessageReplyToNote =
+  const batchReplyToNote =
     currentBatch.length === 1
       ? ['Catatan batch: hanya ada 1 pesan masuk, jadi `replyTo` WAJIB `null` (balas langsung tanpa quote).', '']
-      : [];
+      : [
+          `Catatan batch: ada ${currentBatch.length} pesan masuk. Jika pesan-pesan tersebut berbeda topik/konteks, WAJIB isi \`replyTo\` dengan nomor urut \`1\`–\`${currentBatch.length}\` pada setiap bubble balasan (termasuk bubble pertama, jangan \`null\`) agar setiap jawaban jelas merujuk ke pesan yang mana, dan jawab berurutan.`,
+          '',
+        ];
 
   const userText = [
     '### Riwayat Chat Terakhir:',
@@ -150,7 +153,7 @@ export function buildReplyPrompt(input: ReplyGenerationInput): BuiltPrompt {
     batchHeading,
     batchLines.join('\n'),
     '',
-    ...singleMessageReplyToNote,
+    ...batchReplyToNote,
     'Buat keputusan & balasan sekarang dalam JSON.',
   ].join('\n');
 

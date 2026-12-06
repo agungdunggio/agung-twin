@@ -168,6 +168,28 @@ describe('buildReplyPrompt', () => {
     expect(userText).not.toContain('Catatan batch: hanya ada 1 pesan masuk');
   });
 
+  it('includes strict multi-context replyTo and 1-bubble-per-topic guidance when currentBatch has multiple messages', () => {
+    const { systemInstruction, userText } = buildReplyPrompt({
+      ...baseInput,
+      currentBatch: [
+        ...baseInput.currentBatch,
+        {
+          channel: 'whatsapp',
+          chatId: '6280000000000@s.whatsapp.net',
+          messageId: 'm2',
+          text: 'lg dmn?',
+          timestamp: 2500,
+          isGroup: false,
+        },
+      ],
+    });
+
+    expect(systemInstruction).toContain('1 bubble pendek per topik');
+    expect(systemInstruction).toContain('PENTING untuk multi-pesan beda konteks');
+    expect(userText).toContain('Catatan batch: ada 2 pesan masuk');
+    expect(userText).toContain('WAJIB isi `replyTo`');
+  });
+
   it('combines auto dialect inference, close profile, styleSamples, memories, and single-message replyTo note', () => {
     const sharedInput = {
       ...baseInput,

@@ -39,6 +39,7 @@ export interface SendHumanReplyParams {
   incomingMessageIds: string[];
   bubbles: string[];
   replyToMessageIds?: Array<string | undefined>;
+  resolveQuotedMessageId?: (bubbleIndex: number, initialQuotedMessageId?: string) => string | undefined;
   timing: ReplyTimingConfig;
   isCancelled: () => boolean;
 }
@@ -165,14 +166,17 @@ export class HumanReplySender {
           return { sentBubbles, sentRecords, cancelled: true };
         }
 
-        const sendOptions = item.quotedMessageId
-          ? { quotedMessageId: item.quotedMessageId }
+        const effectiveQuotedMessageId = params.resolveQuotedMessageId
+          ? params.resolveQuotedMessageId(i, item.quotedMessageId)
+          : item.quotedMessageId;
+        const sendOptions = effectiveQuotedMessageId
+          ? { quotedMessageId: effectiveQuotedMessageId }
           : undefined;
         const messageId = await params.channel.sendText(params.chatId, item.text, sendOptions);
         sentBubbles.push(item.text);
         sentRecords.push({
           text: item.text,
-          quotedMessageId: item.quotedMessageId,
+          quotedMessageId: effectiveQuotedMessageId,
           messageId,
         });
 

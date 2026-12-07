@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import type { AIProvider } from '../ai/types.js';
+import type { AIProvider, ReplyDecision } from '../ai/types.js';
 import type {
   CallEvent,
   ChannelAdapter,
@@ -29,6 +29,54 @@ export function formatOutgoingContentForHistory(text: string, quotedText?: strin
   return `[membalas: "${quotedText}"] ${text}`;
 }
 
+/**
+ * Resolves AI-returned 1-based `replyTo` indices into incoming message IDs for multi-message batches.
+ * When a 3+ message batch has a 1:1 bubble count with exactly one `null` slot and all other distinct
+ * messages already quoted, fills that single unambiguous gap with the missing message.
+ */
+export function resolveBatchReplyToMessageIds(
+  batch: IncomingMessage[],
+  decision: ReplyDecision
+): Array<string | undefined> | undefined {
+  if (batch.length <= 1 || !decision.replyTo) {
+    return undefined;
+  }
+
+  const normalized: Array<number | null> = decision.replyTo.map((index) => {
+    if (index === null || index < 1 || index > batch.length) {
+      return null;
+    }
+    return index;
+  });
+
+  if (batch.length >= 3 && normalized.length === batch.length) {
+    let nullIdx = -1;
+    let nullCount = 0;
+    const usedIndices = new Set<number>();
+
+    for (let i = 0; i < normalized.length; i += 1) {
+      const idx = normalized[i] ?? null;
+      if (idx === null) {
+        nullIdx = i;
+        nullCount += 1;
+      } else {
+        usedIndices.add(idx);
+      }
+    }
+
+    if (nullCount === 1 && usedIndices.size === batch.length - 1 && nullIdx >= 0) {
+      for (let candidate = 1; candidate <= batch.length; candidate += 1) {
+        if (!usedIndices.has(candidate)) {
+          normalized[nullIdx] = candidate;
+          break;
+        }
+      }
+    }
+  }
+
+  return normalized.map((index) => (index === null ? undefined : batch[index - 1]?.messageId));
+}
+
 export interface ProcessBatchOptions {
   isPostPauseCatchup?: boolean;
 }
@@ -51,6 +99,12 @@ export class BotOrchestrator {
   private readonly generationByChat = new Map<string, number>();
   private readonly pausedMessagesByChat = new Map<string, IncomingMessage[]>();
   private readonly pauseTimersByChat = new Map<string, NodeJS.Timeout>();
+  private readonly activeProcessingChats = new Set<string>();
+  private readonly queuedBatchesByChat = new Map<
+    string,
+    { messages: IncomingMessage[]; isPostPauseCatchup?: boolean }
+  >();
+  private readonly latestIncomingMessageIdByChat = new Map<string, string>();
   private readonly now: () => number;
 
   constructor(private readonly deps: OrchestratorDeps) {
@@ -124,6 +178,8 @@ export class BotOrchestrator {
       this.bumpGeneration(chatId);
     }
     this.clearTimers();
+    this.queuedBatchesByChat.clear();
+    this.latestIncomingMessageIdByChat.clear();
     this.deps.debouncer.clearAll();
   }
 
@@ -135,6 +191,8 @@ export class BotOrchestrator {
 
     const contact = await this.deps.repo.getContactByExternalId(msg.chatId);
     if (!contact) return;
+
+    this.latestIncomingMessageIdByChat.set(msg.chatId, msg.messageId);
 
     await this.deps.repo.appendMessage({
       contactId: contact.id,
@@ -211,6 +269,7 @@ export class BotOrchestrator {
         for (const chatId of this.configByExternalId.keys()) {
           this.bumpGeneration(chatId);
           this.deps.debouncer.cancel(chatId);
+          this.queuedBatchesByChat.delete(chatId);
         }
         if (await this.deps.control.isGlobalPaused()) {
           this.clearTimers();
@@ -254,6 +313,7 @@ export class BotOrchestrator {
     this.bumpGeneration(event.chatId);
     this.deps.debouncer.cancel(event.chatId);
     this.clearPauseState(event.chatId);
+    this.queuedBatchesByChat.delete(event.chatId);
 
     await this.deps.repo.appendMessage({
       contactId: contact.id,
@@ -360,6 +420,48 @@ export class BotOrchestrator {
   ): Promise<void> {
     if (batch.length === 0) return;
 
+    if (this.activeProcessingChats.has(chatId)) {
+      const existing = this.queuedBatchesByChat.get(chatId);
+      if (existing) {
+        existing.messages.push(...batch);
+        existing.isPostPauseCatchup =
+          existing.isPostPauseCatchup && options.isPostPauseCatchup ? true : undefined;
+      } else {
+        this.queuedBatchesByChat.set(chatId, {
+          messages: [...batch],
+          isPostPauseCatchup: options.isPostPauseCatchup,
+        });
+      }
+      return;
+    }
+
+    this.activeProcessingChats.add(chatId);
+    try {
+      let currentBatch = batch;
+      let currentOptions = options;
+
+      while (currentBatch.length > 0) {
+        await this.executeBatch(chatId, currentBatch, currentOptions);
+        const next = this.queuedBatchesByChat.get(chatId);
+        if (!next || next.messages.length === 0) {
+          break;
+        }
+        this.queuedBatchesByChat.delete(chatId);
+        currentBatch = next.messages;
+        currentOptions = next.isPostPauseCatchup ? { isPostPauseCatchup: true } : {};
+      }
+    } finally {
+      this.activeProcessingChats.delete(chatId);
+    }
+  }
+
+  private async executeBatch(
+    chatId: string,
+    batch: IncomingMessage[],
+    options: ProcessBatchOptions = {}
+  ): Promise<void> {
+    if (batch.length === 0) return;
+
     const cfg = this.configByExternalId.get(chatId);
     if (!cfg) return;
 
@@ -430,15 +532,7 @@ export class BotOrchestrator {
       env: this.deps.env,
     });
 
-    const replyToMessageIds =
-      batch.length > 1
-        ? decision.replyTo?.map((index) => {
-            if (index === null || index < 1 || index > batch.length) {
-              return undefined;
-            }
-            return batch[index - 1]?.messageId;
-          })
-        : undefined;
+    const replyToMessageIds = resolveBatchReplyToMessageIds(batch, decision);
 
     const result = await this.deps.humanSender.send({
       channel: this.deps.channel,
@@ -446,6 +540,23 @@ export class BotOrchestrator {
       incomingMessageIds: batch.map((m) => m.messageId),
       bubbles: decision.bubbles,
       replyToMessageIds,
+      resolveQuotedMessageId: (bubbleIndex, initialQuotedMessageId) => {
+        if (initialQuotedMessageId) {
+          return initialQuotedMessageId;
+        }
+        const latestId = this.latestIncomingMessageIdByChat.get(chatId);
+        if (!latestId) {
+          return undefined;
+        }
+        if (batch.length === 1) {
+          return bubbleIndex === 0 && latestId !== batch[0]!.messageId
+            ? batch[0]!.messageId
+            : undefined;
+        }
+        return bubbleIndex === 0 && latestId !== batch[batch.length - 1]!.messageId
+          ? batch[batch.length - 1]!.messageId
+          : undefined;
+      },
       timing: {
         minDelayMs: timing.replyDelayMinMs,
         maxDelayMs: timing.replyDelayMaxMs,

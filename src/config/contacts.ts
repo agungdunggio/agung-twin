@@ -11,7 +11,7 @@ export type ContactCloseness = z.infer<typeof contactClosenessSchema>;
 export const contactConfigSchema = z.object({
   id: z.string().min(1),
   channel: z.enum(['whatsapp']).default('whatsapp'),
-  externalId: z.string().min(1),
+  externalId: z.string().trim().min(1),
   displayName: z.string().min(1),
   relationship: z.string().min(1),
   styleNotes: z.string().default(''),
@@ -23,7 +23,15 @@ export const contactConfigSchema = z.object({
   replyDelayMinMs: z.number().int().min(0).optional(),
   replyDelayMaxMs: z.number().int().min(0).optional(),
   autoPauseMinutes: z.number().int().min(1).optional(),
-  styleSampleFile: z.string().min(1).optional(),
+  styleSampleFile: z
+    .string()
+    .trim()
+    .min(1)
+    .refine(
+      (val) => !val.includes('/') && !val.includes('\\') && !val.includes('..'),
+      'styleSampleFile must be a plain filename without path separators or ".."'
+    )
+    .optional(),
 });
 
 export type ContactConfig = z.infer<typeof contactConfigSchema>;
@@ -36,7 +44,12 @@ const contactsFileSchema = z.array(contactConfigSchema);
 export function normalizeWhatsAppJid(input: string): string {
   const trimmed = input.trim();
   if (trimmed.includes('@')) {
-    return trimmed;
+    const atIndex = trimmed.indexOf('@');
+    const localPart = trimmed.slice(0, atIndex);
+    const domainPart = trimmed.slice(atIndex);
+    const colonIndex = localPart.indexOf(':');
+    const cleanLocal = colonIndex >= 0 ? localPart.slice(0, colonIndex) : localPart;
+    return `${cleanLocal}${domainPart}`;
   }
 
   let digits = trimmed.replace(/\D/g, '');

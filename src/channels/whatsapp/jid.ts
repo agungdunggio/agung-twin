@@ -22,21 +22,43 @@ export interface ResolveCanonicalJidParams {
   altJid?: string | null;
   lidToPnCache: Map<string, string>;
   lidLookup?: LidLookup;
+  maxCacheSize?: number;
+  allowCacheWrite?: boolean;
+}
+
+export function setBoundedCacheEntry<K, V>(
+  cache: Map<K, V>,
+  key: K,
+  value: V,
+  maxSize: number
+): void {
+  if (maxSize <= 0) return;
+  if (!cache.has(key) && cache.size >= maxSize) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) {
+      cache.delete(oldest.value);
+    }
+  }
+  cache.set(key, value);
 }
 
 export async function resolveCanonicalJid(params: ResolveCanonicalJidParams): Promise<string> {
   const cleanRaw = stripDeviceSuffix(params.rawJid);
   const cleanAlt = params.altJid ? stripDeviceSuffix(params.altJid) : undefined;
+  const maxCacheSize = params.maxCacheSize ?? 500;
+  const allowCacheWrite = params.allowCacheWrite ?? true;
 
   if (!isLidJid(cleanRaw)) {
-    if (isPnJid(cleanRaw) && cleanAlt && isLidJid(cleanAlt)) {
-      params.lidToPnCache.set(cleanAlt, cleanRaw);
+    if (allowCacheWrite && isPnJid(cleanRaw) && cleanAlt && isLidJid(cleanAlt)) {
+      setBoundedCacheEntry(params.lidToPnCache, cleanAlt, cleanRaw, maxCacheSize);
     }
     return cleanRaw;
   }
 
   if (cleanAlt && isPnJid(cleanAlt)) {
-    params.lidToPnCache.set(cleanRaw, cleanAlt);
+    if (allowCacheWrite) {
+      setBoundedCacheEntry(params.lidToPnCache, cleanRaw, cleanAlt, maxCacheSize);
+    }
     return cleanAlt;
   }
 
@@ -49,7 +71,9 @@ export async function resolveCanonicalJid(params: ResolveCanonicalJidParams): Pr
       if (resolved) {
         const cleanResolved = stripDeviceSuffix(resolved);
         if (isPnJid(cleanResolved)) {
-          params.lidToPnCache.set(cleanRaw, cleanResolved);
+          if (allowCacheWrite) {
+            setBoundedCacheEntry(params.lidToPnCache, cleanRaw, cleanResolved, maxCacheSize);
+          }
           return cleanResolved;
         }
       }

@@ -10,7 +10,7 @@ import {
 import type { Logger } from 'pino';
 import qrcode from 'qrcode-terminal';
 import type { ChannelAdapter, ChannelHandlers, QuotedMessageContext, SendTextOptions } from '../types.js';
-import { isLidJid, resolveCanonicalJid, stripDeviceSuffix } from './jid.js';
+import { isLidJid, resolveCanonicalJid, setBoundedCacheEntry, stripDeviceSuffix } from './jid.js';
 import { extractTextFromWAMessage, extractWhatsAppContent } from './media.js';
 
 export interface WhatsAppAdapterOptions {
@@ -22,6 +22,7 @@ export interface WhatsAppAdapterOptions {
 
 const MAX_TRACKED_SENT_IDS = 500;
 const MAX_CACHED_RAW_MESSAGES = 500;
+const MAX_CACHED_JIDS = 500;
 
 export class WhatsAppAdapter implements ChannelAdapter {
   readonly name = 'whatsapp';
@@ -40,8 +41,11 @@ export class WhatsAppAdapter implements ChannelAdapter {
   private readonly incomingJidQueue: string[] = [];
   private readonly incomingRawMessages = new Map<string, WAMessage>();
   private readonly incomingRawMessageQueue: string[] = [];
+  private readonly watchJidSet: Set<string>;
 
-  constructor(private readonly options: WhatsAppAdapterOptions) {}
+  constructor(private readonly options: WhatsAppAdapterOptions) {
+    this.watchJidSet = new Set(options.watchJids.map(stripDeviceSuffix));
+  }
 
   setHandlers(handlers: ChannelHandlers): void {
     this.handlers = handlers;
@@ -171,12 +175,27 @@ export class WhatsAppAdapter implements ChannelAdapter {
     return 'unknown';
   }
 
-  private async resolveChatId(sock: WASocket, rawJid: string, altJid?: string | null): Promise<string> {
+  private isWatchedJid(chatId: string, cleanRawJid: string): boolean {
+    return this.watchJidSet.has(chatId) || this.watchJidSet.has(cleanRawJid);
+  }
+
+  private setPreferredRemoteJid(chatId: string, remoteJid: string): void {
+    setBoundedCacheEntry(this.preferredRemoteJid, chatId, remoteJid, MAX_CACHED_JIDS);
+  }
+
+  private async resolveChatId(
+    sock: WASocket,
+    rawJid: string,
+    altJid?: string | null,
+    allowCacheWrite = true
+  ): Promise<string> {
     return resolveCanonicalJid({
       rawJid,
       altJid,
       lidToPnCache: this.lidToPn,
       lidLookup: sock.signalRepository?.lidMapping,
+      maxCacheSize: MAX_CACHED_JIDS,
+      allowCacheWrite,
     });
   }
 
@@ -232,7 +251,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
             if (lid) {
               const cleanLid = stripDeviceSuffix(lid);
               if (isLidJid(cleanLid)) {
-                this.lidToPn.set(cleanLid, stripDeviceSuffix(jid));
+                setBoundedCacheEntry(this.lidToPn, cleanLid, stripDeviceSuffix(jid), MAX_CACHED_JIDS);
                 await sock.presenceSubscribe(cleanLid);
               }
             }
@@ -275,7 +294,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
     });
 
     sock.ev.on('presence.update', async ({ id, presences }) => {
-      if (!presences) return;
+      if (!presences || !id || id.endsWith('@g.us')) return;
       const chatId = await this.resolveChatId(sock, id);
       for (const presence of Object.values(presences)) {
         const lastKnown = presence.lastKnownPresence;
@@ -296,7 +315,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
 
     sock.ev.on('call', async (calls) => {
       for (const call of calls) {
-        if (call.status !== 'offer') continue;
+        if (call.status !== 'offer' || !call.from || call.from.endsWith('@g.us')) continue;
         const chatId = await this.resolveChatId(sock, call.from);
         await this.handlers.onCall?.({
           channel: this.name,
@@ -311,7 +330,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
   private async handleUpsertMessage(sock: WASocket, msg: WAMessage): Promise<void> {
     const rawJid = msg.key.remoteJid;
     const messageId = msg.key.id;
-    if (!rawJid || !messageId || rawJid === 'status@broadcast') return;
+    if (!rawJid || !messageId || rawJid === 'status@broadcast' || rawJid.endsWith('@g.us')) return;
 
     const cleanRawJid = stripDeviceSuffix(rawJid);
     const chatId = await this.resolveChatId(sock, rawJid, msg.key.remoteJidAlt);
@@ -335,16 +354,16 @@ export class WhatsAppAdapter implements ChannelAdapter {
       return;
     }
 
+    if (this.watchJidSet.size > 0 && !this.isWatchedJid(chatId, cleanRawJid)) return;
+
     if (!msg.message) return;
 
     const extracted = await extractWhatsAppContent(msg, sock, this.options.logger);
     if (!extracted.text && !extracted.media) return;
 
-    if (!rawJid.endsWith('@g.us')) {
-      this.preferredRemoteJid.set(chatId, cleanRawJid);
-      this.trackIncomingJid(messageId, cleanRawJid);
-      this.trackIncomingRawMessage(messageId, msg);
-    }
+    this.setPreferredRemoteJid(chatId, cleanRawJid);
+    this.trackIncomingJid(messageId, cleanRawJid);
+    this.trackIncomingRawMessage(messageId, msg);
 
     let quoted: QuotedMessageContext | undefined;
     if (extracted.quoted) {

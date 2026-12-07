@@ -1,8 +1,31 @@
+import { z } from 'zod';
+
 export interface ParsedChatLine {
   timestamp: string;
   sender: string;
   text: string;
 }
+
+export const chatExchangeExampleSchema = z.object({
+  contactBubbles: z.array(z.string()),
+  ownerBubbles: z.array(z.string()),
+});
+
+export const styleStatsSchema = z.object({
+  totalOwnerMessages: z.number(),
+  avgCharsPerBubble: z.number(),
+  multiBubbleRatio: z.number(),
+  lowercaseRatio: z.number(),
+  topWords: z.array(z.string()),
+});
+
+export const styleSampleDataSchema = z.object({
+  ownerName: z.string(),
+  contactName: z.string(),
+  importedAt: z.string(),
+  stats: styleStatsSchema,
+  examples: z.array(chatExchangeExampleSchema),
+});
 
 export interface ChatExchangeExample {
   contactBubbles: string[];

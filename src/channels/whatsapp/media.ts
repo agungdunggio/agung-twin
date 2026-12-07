@@ -2,7 +2,7 @@ import { downloadMediaMessage, type WAMessage, type WASocket } from '@whiskeysoc
 import type { Logger } from 'pino';
 import type { MediaAttachment } from '../types.js';
 
-const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_QUOTED_PREVIEW_CHARS = 240;
 
 export interface ExtractedQuotedMessage {
@@ -136,10 +136,21 @@ export async function extractWhatsAppContent(
     (isImage ? m.imageMessage?.mimetype : m.audioMessage?.mimetype) ??
     (isImage ? 'image/jpeg' : 'audio/ogg; codecs=opus');
 
+  const rawLen = isImage ? m.imageMessage?.fileLength : m.audioMessage?.fileLength;
+  const declaredSize = Number(rawLen ?? 0);
+  if (Number.isFinite(declaredSize) && declaredSize > MAX_MEDIA_BYTES) {
+    logger.warn({ bytes: declaredSize, kind }, 'Declared media size exceeds 10MB limit, skipping download');
+    return {
+      text: text || `[mengirim ${kind} berukuran besar]`,
+      mediaType: kind,
+      quoted,
+    };
+  }
+
   try {
-    const buffer = await downloadMediaMessage(
+    const stream = await downloadMediaMessage(
       msg,
-      'buffer',
+      'stream',
       {},
       {
         logger: logger as never,
@@ -147,14 +158,27 @@ export async function extractWhatsAppContent(
       }
     );
 
-    if (buffer.byteLength > MAX_MEDIA_BYTES) {
-      logger.warn({ bytes: buffer.byteLength, kind }, 'Media exceeds 10MB limit, skipping download');
-      return {
-        text: text || `[mengirim ${kind} berukuran besar]`,
-        mediaType: kind,
-        quoted,
-      };
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+
+    for await (const chunk of stream) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+      totalBytes += buf.byteLength;
+      if (totalBytes > MAX_MEDIA_BYTES) {
+        if (typeof (stream as { destroy?: () => void }).destroy === 'function') {
+          (stream as { destroy: () => void }).destroy();
+        }
+        logger.warn({ bytes: totalBytes, kind }, 'Streamed media exceeds 10MB limit, aborting download');
+        return {
+          text: text || `[mengirim ${kind} berukuran besar]`,
+          mediaType: kind,
+          quoted,
+        };
+      }
+      chunks.push(buf);
     }
+
+    const buffer = Buffer.concat(chunks);
 
     return {
       text: text || (kind === 'image' ? '[mengirim foto]' : '[mengirim voice note]'),

@@ -15,6 +15,8 @@ export interface GeminiProviderOptions {
   apiVersion?: string;
   retryDelayMs?: number;
   maxAttemptsPerModel?: number;
+  maxMediaPartsPerRequest?: number;
+  maxMediaBytesPerRequest?: number;
   logger: Logger;
 }
 
@@ -36,9 +38,19 @@ function isModelNotFoundError(err: unknown): boolean {
   return /\bNOT_FOUND\b/i.test(message);
 }
 
-function sleep(ms: number): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function stripJsonFences(raw: string): string {
@@ -62,16 +74,34 @@ export class GeminiProvider implements AIProvider {
   async generateReply(input: ReplyGenerationInput): Promise<ReplyDecision> {
     const { systemInstruction, userText } = buildReplyPrompt(input);
 
-    const parts: Part[] = [{ text: userText }];
-    for (const msg of input.currentBatch) {
-      if (msg.media) {
-        parts.push({
-          inlineData: {
-            mimeType: msg.media.mimeType,
-            data: msg.media.data.toString('base64'),
-          },
-        });
+    const maxMediaParts = Math.max(0, this.options.maxMediaPartsPerRequest ?? 5);
+    const maxMediaBytes = Math.max(0, this.options.maxMediaBytesPerRequest ?? 20 * 1024 * 1024);
+
+    const selectedMediaIndices = new Set<number>();
+    let remainingMediaParts = maxMediaParts;
+    let totalMediaBytes = 0;
+
+    for (let i = input.currentBatch.length - 1; i >= 0; i -= 1) {
+      const media = input.currentBatch[i]?.media;
+      if (!media) continue;
+      const byteLength = media.data.byteLength;
+      if (remainingMediaParts > 0 && totalMediaBytes + byteLength <= maxMediaBytes) {
+        selectedMediaIndices.add(i);
+        remainingMediaParts -= 1;
+        totalMediaBytes += byteLength;
       }
+    }
+
+    const parts: Part[] = [{ text: userText }];
+    for (let i = 0; i < input.currentBatch.length; i += 1) {
+      if (!selectedMediaIndices.has(i)) continue;
+      const media = input.currentBatch[i]!.media!;
+      parts.push({
+        inlineData: {
+          mimeType: media.mimeType,
+          data: media.data.toString('base64'),
+        },
+      });
     }
 
     const models = [
@@ -88,6 +118,15 @@ export class GeminiProvider implements AIProvider {
 
     for (const model of models) {
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        if (input.signal?.aborted) {
+          return {
+            action: 'ignore',
+            bubbles: [],
+            escalationReason: undefined,
+            newMemories: [],
+          };
+        }
+
         try {
           const response = await this.ai.models.generateContent({
             model,
@@ -96,6 +135,7 @@ export class GeminiProvider implements AIProvider {
               systemInstruction,
               responseMimeType: 'application/json',
               temperature: 0.7,
+              ...(input.signal ? { abortSignal: input.signal } : {}),
             },
           });
 
@@ -125,6 +165,15 @@ export class GeminiProvider implements AIProvider {
 
           return validated;
         } catch (err) {
+          if (input.signal?.aborted) {
+            return {
+              action: 'ignore',
+              bubbles: [],
+              escalationReason: undefined,
+              newMemories: [],
+            };
+          }
+
           lastErr = err;
 
           if (isTransientError(err) && attempt < maxAttempts) {
@@ -132,7 +181,7 @@ export class GeminiProvider implements AIProvider {
               { model, attempt, retryDelayMs },
               'Gemini transient error, retrying...'
             );
-            await sleep(retryDelayMs * attempt);
+            await sleep(retryDelayMs * attempt, input.signal);
             continue;
           }
 

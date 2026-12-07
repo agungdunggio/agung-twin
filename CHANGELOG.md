@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+### Fixed
+- Serialize per-chat `processBatch` execution and coalesce overlapping message bursts so replies never interleave out of order (#26, #27).
+- Auto-quote stale single-message or unquoted first-bubble batches via `resolveQuotedMessageId` when newer incoming messages arrive before sending (#26, #27).
+- Strengthen multi-context `replyTo` and 1-bubble-per-topic prompt guidance plus unambiguous single-gap `replyTo` repair for 3+ message batches (#26, #27).
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

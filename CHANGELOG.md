@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-08
+
+### Security
+- Drop `@g.us` group chats and `status@broadcast` before JID resolution or media download, and enforce the `watchJids` allowlist before `extractWhatsAppContent` in `WhatsAppAdapter` (#29, #30).
+- Enforce declared `fileLength` checks and streaming byte-limit aborts (`downloadMediaMessage(..., 'stream')`) against `MAX_MEDIA_BYTES` (10 MB) in `src/channels/whatsapp/media.ts` (#29, #30).
+- Bound message batches (`MAX_BATCH_MESSAGES = 20`, `MAX_BATCH_MEDIA_COUNT = 5`, `MAX_BATCH_MEDIA_BYTES = 20 MB`) across `MessageDebouncer`, paused catch-up queues, coalesced batches, and `GeminiProvider.generateReply` (#29, #30).
+- Bound `lidToPn` and `preferredRemoteJid` caches with FIFO eviction (`500` entries) in `WhatsAppAdapter` and `resolveCanonicalJid` (#29, #30).
+- Propagate `AbortSignal` into `GeminiProvider.generateReply`, check cancellation before saving `newMemories`, cap `replyDecisionSchema` output fields, and frame/sanitize untrusted memories and prompt lines in `buildReplyPrompt` (#29, #30).
+- Enable SQLite `PRAGMA foreign_keys = ON`, cap default `getMemories(contactId, limit = 50)`, sanitize contact JID device suffixes and `styleSampleFile` path traversal, validate `STYLE_SAMPLES_DIR` containment + Zod schema on style samples, and redact sensitive fields (`apiKey`, `GEMINI_API_KEY`, `headers.authorization`, `text`, `chatId`, `ownJids`) in Pino logs (#29, #30).
+- Harden container runtime: pin `pnpm@10.30.3` and run as non-root `USER node` in `Dockerfile`; mount `./config:/app/config:ro` with `no-new-privileges:true` and `cap_drop: [ALL]` in `docker-compose.yml` (#29, #30).
+
 ## [0.2.1] - 2026-12-07
 
 ### Fixed

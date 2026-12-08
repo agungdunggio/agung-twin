@@ -23,13 +23,18 @@ const rawReplyDecisionSchema = z.object({
     .string()
     .nullish()
     .transform((v) => {
-      const trimmed = v?.trim();
+      const trimmed = v?.trim().slice(0, 500).trim();
       return trimmed ? trimmed : undefined;
     }),
   newMemories: z
     .array(z.string())
     .nullish()
-    .transform((v) => (v ?? []).map((m) => m.trim()).filter(Boolean)),
+    .transform((v) =>
+      (v ?? [])
+        .map((m) => m.trim().slice(0, 300).trim())
+        .filter(Boolean)
+        .slice(0, 10)
+    ),
 });
 
 export interface ReplyDecision {
@@ -46,7 +51,8 @@ export const replyDecisionSchema = rawReplyDecisionSchema.transform((val): Reply
   const hasReplyTo = Array.isArray(val.replyTo);
 
   val.bubbles.forEach((rawBubble, idx) => {
-    const trimmed = rawBubble.trim();
+    if (bubbles.length >= 5) return;
+    const trimmed = rawBubble.trim().slice(0, 2000).trim();
     if (!trimmed) return;
     bubbles.push(trimmed);
     if (hasReplyTo) {
@@ -76,6 +82,7 @@ export interface ReplyGenerationInput {
   recentHistory: MessageRow[];
   currentBatch: IncomingMessage[];
   isPostPauseCatchup?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface AIProvider {

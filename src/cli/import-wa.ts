@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { loadEnv } from '../config/env.js';
 import { buildStyleSample, parseWhatsAppExportText } from '../importers/whatsapp-export.js';
 
@@ -21,6 +21,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  if (!/^[A-Za-z0-9._-]+$/.test(contactId) || contactId.includes('..')) {
+    console.error('Invalid --contact-id. Allowed characters: A-Za-z0-9._- (without "..").');
+    process.exit(1);
+  }
+
   const rawText = await readFile(filePath, 'utf-8');
   const lines = parseWhatsAppExportText(rawText);
   const sample = buildStyleSample(lines, ownerName);
@@ -35,8 +40,14 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  mkdirSync(env.STYLE_SAMPLES_DIR, { recursive: true });
-  const outPath = join(env.STYLE_SAMPLES_DIR, `${contactId}.json`);
+  const baseDir = resolve(env.STYLE_SAMPLES_DIR);
+  const outPath = resolve(baseDir, `${contactId}.json`);
+  if (!outPath.startsWith(baseDir + sep)) {
+    console.error('Invalid output path outside STYLE_SAMPLES_DIR.');
+    process.exit(1);
+  }
+
+  mkdirSync(baseDir, { recursive: true });
   await writeFile(outPath, JSON.stringify(sample, null, 2), 'utf-8');
 
   console.log(`Berhasil import style sample -> ${outPath}`);

@@ -138,12 +138,15 @@ export class BotRepository {
     );
   }
 
-  async getMemories(contactId: string): Promise<MemoryRow[]> {
-    return this.db
+  async getMemories(contactId: string, limit = 50): Promise<MemoryRow[]> {
+    const rows = await this.db
       .select()
       .from(memories)
       .where(eq(memories.contactId, contactId))
-      .orderBy(asc(memories.createdAt));
+      .orderBy(desc(memories.createdAt), desc(memories.id))
+      .limit(limit);
+
+    return rows.reverse();
   }
 
   async getBotState(key: string): Promise<string | undefined> {

@@ -80,6 +80,7 @@ export async function createDatabase(databaseUrl: string): Promise<DatabaseHandl
   }
 
   const client = createClient({ url: databaseUrl });
+  await client.execute('PRAGMA foreign_keys = ON');
   for (const sql of INIT_STATEMENTS) {
     await client.execute(sql);
   }

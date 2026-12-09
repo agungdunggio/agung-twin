@@ -20,6 +20,7 @@ cp .env.example .env
 | `GEMINI_API_KEY` | — | **Yes** | Google AI Studio API key (required for bot startup, optional for `import:wa`) |
 | `GEMINI_MODEL` | `gemini-3-flash-preview` | No | Primary Gemini model |
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-flash-latest` | No | Comma-separated fallback models used when primary hits `429`/`503`/`404` |
+| `GEMINI_SAFETY_THRESHOLD` | `OFF` | No | Gemini safety filter threshold across core harm categories (`OFF`, `BLOCK_NONE`, `BLOCK_ONLY_HIGH`, `BLOCK_MEDIUM_AND_ABOVE`, `BLOCK_LOW_AND_ABOVE`). Content still blocked by Gemini fail-safes to `escalate`. |
 | `DATABASE_URL` | `file:./data/agung-twin.db` | No | libSQL / SQLite connection URL |
 | `WA_AUTH_DIR` | `./data/auth` | No | Directory storing Baileys multi-file WhatsApp session credentials |
 | `PERSONA_PATH` | `./config/persona.md` | No | Path to your persona instructions |
@@ -68,7 +69,7 @@ Example entry:
 - **`externalId`**: Accepts `628xxx@s.whatsapp.net`, `08xxx`, or `+628xxx` (automatically normalized to `@s.whatsapp.net`). Incoming `@lid` messages from that contact are automatically resolved to their canonical `@s.whatsapp.net` JID.
 - **`styleNotes`**: Per-contact tone guidance injected into the prompt (e.g., dialect/formality hints, nicknames, or topics).
 - **`languageStyle`**: Optional dialect/language mode (`local`, `general`, or `auto` [default]). `local` strictly follows the regional/local mode in your persona, `general` strictly uses casual standard Indonesian, and `auto` infers from `styleNotes`, saved memories, and recent/incoming chat vocabulary (defaulting safely to `general`).
-- **`closeness`**: Optional relationship closeness level (`close`, `normal` [default], or `distant`) that guides tone, waiting expressions, and follow-up question style defined in your persona.
+- **`closeness`**: Optional relationship closeness level (`close`, `normal` [default], or `distant`) that guides tone, waiting expressions, follow-up question style, and openness: `close` is more open and relaxed (handles casual adult/edgy banter naturally without being stiff or preachy), while `normal` and `distant` keep replies brief, calm, and necessary-only with polite distance.
 - **Per-contact overrides**: `responseMode` (`fast`, `normal`, `slow`), `debounceMs`, `replyDelayMinMs`, `replyDelayMaxMs`, and `autoPauseMinutes` are optional and fall back to `.env` defaults (or live `!mode` when set).
 - **`styleSampleFile`**: Filename inside `STYLE_SAMPLES_DIR` (e.g., `target-1.json`).
 
@@ -90,6 +91,7 @@ Recommended sections to include:
 - **Identity & Daily Context**: Name, timezone, typical work/activity (so the AI never invents false activities).
 - **Anti-AI Rules**: Instruct the model not to end every reply with a follow-up question and never to use markdown formatting (`**bold**`, bullet lists).
 - **Micro-Language & Regional Variants**: Exact spelling, lowercase ratio, abbreviations, and clear separation between regional/local slang (`local`) vs. general casual Indonesian (`general`) driven by `languageStyle`, `closeness`, and `styleNotes`.
+- **Closeness-Based Openness**: Differentiate `close` (more open, relaxed, handles casual edgy/adult banter naturally) vs. `normal` / `distant` (brief, calm, necessary-only replies) matching `config/persona.example.md`.
 - **Strict Escalation Triggers**: Schedules/appointments, money/transfers, emotional conflict, unknown personal facts, or bot suspicion.
 
 ---

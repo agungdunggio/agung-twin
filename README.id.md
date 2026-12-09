@@ -28,11 +28,11 @@ Dirancang untuk membalas kontak whitelist dengan jeda manusiawi dan gaya ketik a
 ## Fitur Utama
 
 - **Smart Multi-Bubble Debounce + Presence Tracking**: Menunggu beberapa bubble masuk terkumpul (`12 detik` default) dan otomatis memperpanjang waktu tunggu saat lawan bicara masih `mengetik` / `merekam suara` (maksimal `60 detik`).
-- **Pengiriman Manusiawi (`10–30 detik`)**: Memilih jeda acak manusiawi, menandai pesan terbaca (`read`), menampilkan indikator `mengetik` yang proporsional, lalu memecah balasan menjadi `1–3` bubble pendek.
+- **Pengiriman Manusiawi & Mode Respon**: Memilih jeda acak manusiawi (`fast`, `normal`, atau `slow` via `!mode`), menandai pesan terbaca (`read`), menampilkan indikator `mengetik` proporsional, default 1 bubble ringkas dengan quoted reply multi-konteks (`replyTo`), serta smart catch-up setelah pause berakhir.
 - **Resolusi LID ↔ PN Baileys v7**: Otomatis memetakan JID `@lid` multi-device WhatsApp ke nomor `@s.whatsapp.net` pada whitelist.
-- **Persona + Import Gaya Chat WA (`.txt`)**: Mempelajari panjang bubble, rasio huruf kecil, kosakata khas, dan contoh percakapan dari export chat Android/iOS ditambah `config/persona.md`.
-- **Multimodal + Eskalasi Aman**: Memahami foto dan voice note (`≤ 10 MB`). Topik sensitif (jadwal/janji, uang/transaksi, konflik emosional, fakta pribadi yang tidak diketahui, kecurigaan bot, serta panggilan masuk) langsung dilaporkan ke WhatsApp *Note-to-Self*.
-- **Auto-Pause & Kendali Note-to-Self**: Jika kamu membalas manual dari HP, antrean bot langsung dibatalkan dan kontak tersebut di-pause otomatis. Kendalikan bot kapan saja lewat `!status`, `!pause`, `!resume`, dan `!help`.
+- **Persona, Dialek & Profil Kedekatan**: Menggabungkan `config/persona.md` dan export chat WA (`.txt`) dengan `languageStyle` (`local` / `general` / `auto`) serta dua tingkat `closeness` (`close` lebih terbuka/santai vs. `normal`/`distant` singkat dan seperlunya).
+- **Multimodal, View Once & Eskalasi Aman**: Memahami foto dan voice note (`≤ 10 MB`), mendeteksi media **View Once ("sekali lihat")** (termasuk stanza Linked Device yang tidak tersedia) untuk dieskalasi ke *Note-to-Self* tanpa mengarang balasan, serta mendukung `GEMINI_SAFETY_THRESHOLD` (default `OFF`) dengan eskalasi aman untuk blokir keras, jadwal/janji, uang/transaksi, konflik, fakta pribadi tidak diketahui, kecurigaan bot, dan panggilan masuk.
+- **Auto-Pause & Kendali Note-to-Self**: Jika kamu membalas manual dari HP, antrean bot langsung dibatalkan dan kontak tersebut di-pause otomatis. Kendalikan bot kapan saja lewat `!status`, `!mode`, `!pause`, `!resume`, dan `!help`.
 - **Pipeline AI Tahan Gangguan**: Dilengkapi retry otomatis untuk error sementara (`429`/`503`/`5xx`) dan fallback berantai (`gemini-3-flash-preview` → `gemini-3.1-flash-lite` → `gemini-flash-latest`).
 
 ---

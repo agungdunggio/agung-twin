@@ -6,8 +6,8 @@
 
 **Agung Twin** is a personal WhatsApp digital-twin automation engine designed around four core principles:
 
-1. **Human-like Cadence**: Real users rarely reply instantly to a single bubble. The bot waits for multi-bubble bursts to finish (`MessageDebouncer`), pauses for a randomized window (`10–30s`), marks messages as read, shows a proportional `composing` typing indicator, and splits responses into 1–3 short bubbles (`HumanReplySender`).
-2. **Strict Whitelist & Safe Escalation**: Only contacts explicitly enabled in `config/contacts.json` are processed. Sensitive topics (schedules, money, emotional conflicts, unknown personal facts, bot suspicion, or incoming calls) trigger an immediate Note-to-Self alert rather than hallucinated replies.
+1. **Human-like Cadence**: Real users rarely reply instantly to a single bubble. The bot waits for multi-bubble bursts to finish (`MessageDebouncer`), supports `fast`/`normal`/`slow` speeds (`!mode`), marks messages as read, shows a proportional `composing` typing indicator, and defaults to a concise single bubble with multi-context quoted replies (`HumanReplySender`).
+2. **Strict Whitelist & Safe Escalation**: Only contacts explicitly enabled in `config/contacts.json` are processed, with per-contact `languageStyle` and two-tier `closeness` profiles. Sensitive topics (schedules, money, emotional conflicts, unknown personal facts, bot suspicion, incoming calls, or **View Once** media) trigger an immediate Note-to-Self alert rather than hallucinated replies.
 3. **Zero-Friction Owner Takeover**: Replying manually from your phone automatically cancels any queued bot response and pauses auto-reply for that contact. Remote commands (`!status`, `!pause`, `!resume`, `!help`) work directly from WhatsApp *Note-to-Self*.
 4. **Channel- & Model-Agnostic Core**: The core orchestrator talks only to `ChannelAdapter` and `AIProvider` interfaces, making it straightforward to add new channels or swap LLM providers.
 
@@ -119,6 +119,8 @@ erDiagram
         text display_name
         text relationship
         text style_notes
+        text language_style "local | general | auto"
+        text closeness "close | normal | distant"
         integer enabled
         integer paused_until
         integer created_at
@@ -130,7 +132,7 @@ erDiagram
         text contact_id FK
         text role "user | assistant | owner_manual"
         text content
-        text media_type "image | audio | sticker"
+        text media_type "image | audio | sticker | video"
         text external_message_id
         integer created_at
     }
@@ -159,18 +161,18 @@ erDiagram
 | `src/index.ts` | Application bootstrap, dependency wiring, graceful `SIGINT`/`SIGTERM` shutdown |
 | `src/config/env.ts` | Zod-validated environment configuration |
 | `src/config/contacts.ts` | Whitelist loader and WhatsApp JID normalization (`08xxx` / `+628xxx` → `@s.whatsapp.net`) |
-| `src/config/logger.ts` | Structured `pino` logger (`pino-pretty` in development) |
+| `src/config/logger.ts` | Structured `pino` logger (`pino-pretty` in dev) with sensitive-field redaction |
 | `src/channels/types.ts` | Channel-agnostic `ChannelAdapter`, `IncomingMessage`, `PresenceEvent`, `CallEvent` contracts |
-| `src/channels/whatsapp/client.ts` | Baileys v7 socket lifecycle, QR pairing, reconnect backoff, echo filtering, event dispatch |
-| `src/channels/whatsapp/jid.ts` | Canonical LID ↔ PN JID resolution (`remoteJidAlt`, cache, `signalRepository.lidMapping`) |
-| `src/channels/whatsapp/media.ts` | Text extraction and media download (`image` / `audio` ≤ 10 MB, `sticker` detection) |
+| `src/channels/whatsapp/client.ts` | Baileys v7 socket lifecycle, allowlist filtering, raw `CB:message` unavailable View Once detection, reconnect backoff, echo filtering |
+| `src/channels/whatsapp/jid.ts` | Canonical LID ↔ PN JID resolution (`remoteJidAlt`, bounded cache, `signalRepository.lidMapping`) |
+| `src/channels/whatsapp/media.ts` | Text extraction, View Once detection, and streaming media download (`image` / `audio` ≤ 10 MB, `sticker` detection) |
 | `src/core/debouncer.ts` | Multi-bubble aggregation window extended by `composing`/`recording` presence up to `maxWaitMs` |
 | `src/core/human-sender.ts` | Randomized response window, `markAsRead`, proportional `typing`, 1–3 bubble pacing |
-| `src/core/control.ts` | `!status`, `!pause`, `!resume`, `!help` command handler and manual-takeover pause logic |
-| `src/core/orchestrator.ts` | Central coordinator, generation-based cancellation, context loading, escalation alerts |
+| `src/core/control.ts` | `!status`, `!mode`, `!pause`, `!resume`, `!help` command handler and manual-takeover pause logic |
+| `src/core/orchestrator.ts` | Central coordinator, generation-based cancellation, View Once & escalation alerts, context loading |
 | `src/ai/types.ts` | `AIProvider` interface and null-tolerant Zod `replyDecisionSchema` |
 | `src/ai/prompt-builder.ts` | Assembles persona, contact profile, style samples, memories, history, and incoming batch |
-| `src/ai/gemini-provider.ts` | `@google/genai` (`v1beta`) client with transient retry (`429`/`5xx`) and model fallback chain |
+| `src/ai/gemini-provider.ts` | `@google/genai` (`v1beta`) client with `safetySettings`, `AbortSignal`, transient retry (`429`/`5xx`), and fallback chain |
 | `src/db/schema.ts` | Drizzle SQLite schema (`contacts`, `messages`, `memories`, `bot_state`) |
 | `src/db/index.ts` | `@libsql/client` connection and idempotent table initialization |
 | `src/db/repository.ts` | Data access methods and case-insensitive memory deduplication |

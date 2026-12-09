@@ -78,6 +78,33 @@ export class BotRepository {
       .where(eq(contacts.id, contactId));
   }
 
+  async updateContactProfile(
+    contactId: string,
+    updates: {
+      languageStyle?: ContactRow['languageStyle'];
+      closeness?: ContactRow['closeness'];
+    },
+    now = Date.now()
+  ): Promise<ContactRow | undefined> {
+    const payload: {
+      updatedAt: number;
+      languageStyle?: ContactRow['languageStyle'];
+      closeness?: ContactRow['closeness'];
+    } = {
+      updatedAt: now,
+    };
+
+    if (updates.languageStyle !== undefined) {
+      payload.languageStyle = updates.languageStyle;
+    }
+    if (updates.closeness !== undefined) {
+      payload.closeness = updates.closeness;
+    }
+
+    await this.db.update(contacts).set(payload).where(eq(contacts.id, contactId));
+    return this.getContactById(contactId);
+  }
+
   async appendMessage(input: {
     contactId: string;
     role: 'user' | 'assistant' | 'owner_manual';

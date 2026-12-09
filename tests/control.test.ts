@@ -80,4 +80,58 @@ describe('ControlService', () => {
     expect(slowReply).toContain('slow');
     expect(await repo.getBotState('response_mode')).toBe('slow');
   });
+
+  it('handles !profile inspection, live updates, multi-word names, validation, and !help listing', async () => {
+    const now = 1_700_000_000_000;
+    await repo.upsertContact({
+      id: 'target-2',
+      channel: 'whatsapp',
+      externalId: '628222@s.whatsapp.net',
+      displayName: 'Budi Santoso',
+      relationship: 'teman',
+      styleNotes: '',
+      languageStyle: 'auto',
+      closeness: 'normal',
+      enabled: true,
+    });
+
+    const helpReply = await control.handleCommand('!help', now);
+    expect(helpReply).toContain('!profile');
+
+    const listReply = await control.handleCommand('!profile', now);
+    expect(listReply).toContain('Rina (target-1): style=`auto`, closeness=`normal`');
+    expect(listReply).toContain('Budi Santoso (target-2): style=`auto`, closeness=`normal`');
+
+    const inspectReply = await control.handleCommand('!profile Rina', now);
+    expect(inspectReply).toContain('*Profil Rina* (target-1)');
+    expect(inspectReply).toContain('languageStyle: `auto`');
+    expect(inspectReply).toContain('closeness: `normal`');
+
+    const updateCloseness = await control.handleCommand('!profile Budi Santoso closeness close', now + 100);
+    expect(updateCloseness).toContain('Budi Santoso');
+    expect(updateCloseness).toContain('closeness: *close*');
+    expect((await repo.getContactById('target-2'))?.closeness).toBe('close');
+
+    const updateStyle = await control.handleCommand('!profile target-1 style local', now + 200);
+    expect(updateStyle).toContain('Rina');
+    expect(updateStyle).toContain('languageStyle: *local*');
+    expect((await repo.getContactById('target-1'))?.languageStyle).toBe('local');
+
+    const invalidCloseness = await control.handleCommand('!profile target-1 closeness bestie', now + 300);
+    expect(invalidCloseness).toContain('tidak valid');
+    expect((await repo.getContactById('target-1'))?.closeness).toBe('normal');
+
+    const invalidStyle = await control.handleCommand('!profile target-1 style sunda', now + 400);
+    expect(invalidStyle).toContain('tidak valid');
+    expect((await repo.getContactById('target-1'))?.languageStyle).toBe('local');
+
+    const missingVal = await control.handleCommand('!profile target-1 closeness', now + 500);
+    expect(missingVal).toContain('belum diisi');
+
+    const unknownContact = await control.handleCommand('!profile SiapaIni style local', now + 600);
+    expect(unknownContact).toContain('tidak ditemukan');
+
+    const badFormat = await control.handleCommand('!profile target-1 foo bar', now + 700);
+    expect(badFormat).toContain('Format `!profile` tidak valid');
+  });
 });

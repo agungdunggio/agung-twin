@@ -1,3 +1,7 @@
+import {
+  contactClosenessSchema,
+  contactLanguageStyleSchema,
+} from '../config/contacts.js';
 import type { BotRepository } from '../db/repository.js';
 import type { ContactRow } from '../db/schema.js';
 import {
@@ -9,6 +13,8 @@ import {
 
 const GLOBAL_PAUSE_KEY = 'global_paused';
 const RESPONSE_MODE_KEY = 'response_mode';
+const CLOSENESS_VALUES = contactClosenessSchema.options;
+const LANGUAGE_STYLE_VALUES = contactLanguageStyleSchema.options;
 
 function formatModeSummary(mode: ResponseMode): string {
   const preset = getResponseModePreset(mode);
@@ -79,6 +85,7 @@ export class ControlService {
         '*agung-twin commands:*',
         '• `!status` — cek status bot, mode respon & daftar kontak',
         '• `!mode [fast|normal|slow]` — cek atau ubah kecepatan respon live',
+        '• `!profile <nama/id> [closeness|style <nilai>]` — cek atau ubah languageStyle & closeness kontak live',
         '• `!pause [menit]` — pause semua auto-reply (atau `!pause <nama/id> [menit]`)',
         '• `!resume` — aktifkan lagi semua (atau `!resume <nama/id>`)',
         '• `!help` — tampilkan bantuan ini',
@@ -114,6 +121,10 @@ export class ControlService {
       return this.handleModeCommand(parts.slice(1), now);
     }
 
+    if (cmd === '!profile') {
+      return this.handleProfileCommand(parts.slice(1), now);
+    }
+
     if (cmd === '!pause') {
       return this.handlePauseCommand(parts.slice(1), now);
     }
@@ -141,6 +152,101 @@ export class ControlService {
 
     await this.setResponseMode(parsed, now);
     return `Mode respon diubah ke *${formatModeSummary(parsed)}*.`;
+  }
+
+  private async handleProfileCommand(args: string[], now: number): Promise<string> {
+    if (args.length === 0) {
+      const allContacts = await this.repo.listContacts();
+      const lines = [
+        `*Profil Kontak (${allContacts.length}):*`,
+        ...allContacts.map(
+          (c) => `• ${c.displayName} (${c.id}): style=\`${c.languageStyle}\`, closeness=\`${c.closeness}\``
+        ),
+        '',
+        'Cara pakai:',
+        '• `!profile <nama/id>` — lihat profil kontak',
+        `• \`!profile <nama/id> closeness <${CLOSENESS_VALUES.join('|')}>\``,
+        `• \`!profile <nama/id> style <${LANGUAGE_STYLE_VALUES.join('|')}>\``,
+      ];
+      return lines.join('\n');
+    }
+
+    if (args.length >= 3) {
+      const field = args[args.length - 2]!.toLowerCase();
+      const rawValue = args[args.length - 1]!.toLowerCase();
+
+      if (field === 'closeness' || field === 'style') {
+        const contactQuery = args.slice(0, -2).join(' ');
+        const contact = await this.findContact(contactQuery.toLowerCase());
+        if (!contact) {
+          return `Kontak "${contactQuery}" tidak ditemukan.`;
+        }
+
+        if (field === 'closeness') {
+          const parsed = contactClosenessSchema.safeParse(rawValue);
+          if (!parsed.success) {
+            return `Nilai closeness "${rawValue}" tidak valid. Pilih salah satu: ${CLOSENESS_VALUES.join(', ')}.`;
+          }
+          const updated = await this.repo.updateContactProfile(
+            contact.id,
+            { closeness: parsed.data },
+            now
+          );
+          const current = updated ?? { ...contact, closeness: parsed.data };
+          return [
+            `Profil *${current.displayName}* (${current.id}) diperbarui:`,
+            `• closeness: *${current.closeness}*`,
+            `• languageStyle: \`${current.languageStyle}\``,
+          ].join('\n');
+        }
+
+        const parsed = contactLanguageStyleSchema.safeParse(rawValue);
+        if (!parsed.success) {
+          return `Nilai style "${rawValue}" tidak valid. Pilih salah satu: ${LANGUAGE_STYLE_VALUES.join(', ')}.`;
+        }
+        const updated = await this.repo.updateContactProfile(
+          contact.id,
+          { languageStyle: parsed.data },
+          now
+        );
+        const current = updated ?? { ...contact, languageStyle: parsed.data };
+        return [
+          `Profil *${current.displayName}* (${current.id}) diperbarui:`,
+          `• languageStyle: *${current.languageStyle}*`,
+          `• closeness: \`${current.closeness}\``,
+        ].join('\n');
+      }
+    }
+
+    if (args.length >= 2) {
+      const lastToken = args[args.length - 1]!.toLowerCase();
+      if (lastToken === 'closeness') {
+        return `Nilai closeness belum diisi. Contoh: \`!profile ${args.slice(0, -1).join(' ')} closeness <${CLOSENESS_VALUES.join('|')}>\``;
+      }
+      if (lastToken === 'style') {
+        return `Nilai style belum diisi. Contoh: \`!profile ${args.slice(0, -1).join(' ')} style <${LANGUAGE_STYLE_VALUES.join('|')}>\``;
+      }
+    }
+
+    const fullQuery = args.join(' ');
+    const contact = await this.findContact(fullQuery.toLowerCase());
+    if (contact) {
+      return [
+        `*Profil ${contact.displayName}* (${contact.id}):`,
+        `• languageStyle: \`${contact.languageStyle}\``,
+        `• closeness: \`${contact.closeness}\``,
+        `Ubah: \`!profile ${contact.id} closeness <${CLOSENESS_VALUES.join('|')}>\` atau \`!profile ${contact.id} style <${LANGUAGE_STYLE_VALUES.join('|')}>\``,
+      ].join('\n');
+    }
+
+    if (args.length >= 2 && (await this.findContact(args[0]!.toLowerCase()))) {
+      return [
+        'Format `!profile` tidak valid.',
+        `Gunakan: \`!profile <nama/id> closeness <${CLOSENESS_VALUES.join('|')}>\` atau \`!profile <nama/id> style <${LANGUAGE_STYLE_VALUES.join('|')}>\``,
+      ].join('\n');
+    }
+
+    return `Kontak "${fullQuery}" tidak ditemukan.`;
   }
 
   private async handlePauseCommand(args: string[], now: number): Promise<string> {
@@ -204,11 +310,14 @@ export class ControlService {
 
   private async findContact(query: string): Promise<ContactRow | undefined> {
     const allContacts = await this.repo.listContacts();
-    return allContacts.find(
-      (c) =>
-        c.id.toLowerCase() === query ||
-        c.displayName.toLowerCase().includes(query) ||
-        c.externalId.toLowerCase().includes(query)
+    return (
+      allContacts.find((c) => c.id.toLowerCase() === query) ??
+      allContacts.find((c) => c.displayName.toLowerCase() === query) ??
+      allContacts.find(
+        (c) =>
+          c.displayName.toLowerCase().includes(query) ||
+          c.externalId.toLowerCase().includes(query)
+      )
     );
   }
 }

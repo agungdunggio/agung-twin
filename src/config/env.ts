@@ -22,6 +22,15 @@ const optionalInt = (min: number) =>
     z.coerce.number().int().min(min).optional()
   );
 
+const optionalNonEmptyString = z.preprocess(
+  (v) => {
+    if (typeof v !== 'string') return v;
+    const trimmed = v.trim();
+    return trimmed === '' ? undefined : trimmed;
+  },
+  z.string().min(1).optional()
+);
+
 const baseEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -49,6 +58,9 @@ const baseEnvSchema = z.object({
   REPLY_DELAY_MAX_MS: optionalInt(0),
   AUTO_PAUSE_MINUTES: z.coerce.number().int().min(1).default(30),
   HISTORY_LIMIT: z.coerce.number().int().min(1).max(100).default(25),
+
+  TELEGRAM_BOT_TOKEN: optionalNonEmptyString,
+  TELEGRAM_CHAT_ID: optionalNonEmptyString,
 });
 
 type RawEnv = z.infer<typeof baseEnvSchema>;
@@ -95,6 +107,16 @@ export function loadEnv(options: LoadEnvOptions = {}): Env {
           code: 'custom',
           path: ['GEMINI_API_KEY'],
           message: 'GEMINI_API_KEY is required when AI_PROVIDER=gemini',
+        });
+      }
+      const hasTgToken = Boolean(val.TELEGRAM_BOT_TOKEN);
+      const hasTgChatId = Boolean(val.TELEGRAM_CHAT_ID);
+      if (hasTgToken !== hasTgChatId) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [hasTgToken ? 'TELEGRAM_CHAT_ID' : 'TELEGRAM_BOT_TOKEN'],
+          message:
+            'TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must both be set together to enable Telegram alerts',
         });
       }
     })

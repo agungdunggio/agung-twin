@@ -33,6 +33,18 @@ cp .env.example .env
 | `REPLY_DELAY_MAX_MS` | Preset | No | Optional maximum human-like response window (ms) override |
 | `AUTO_PAUSE_MINUTES` | `30` | No | Default pause duration (minutes) when owner replies manually from phone |
 | `HISTORY_LIMIT` | `25` | No | Number of recent messages loaded into prompt context |
+| `TELEGRAM_BOT_TOKEN` | — | No | Optional Telegram Bot API token (must be paired with `TELEGRAM_CHAT_ID`; redacted in logs) |
+| `TELEGRAM_CHAT_ID` | — | No | Optional numeric Telegram chat/user ID for owner escalation alerts (must be paired with `TELEGRAM_BOT_TOKEN`) |
+
+### Optional: Telegram Bot Owner Alerts
+
+When both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, owner escalation alerts (incoming calls, View Once media, AI escalations, and AI quota/outage alerts) are delivered to **both** Telegram and WhatsApp Note-to-Self. Note-to-Self `!` command replies (`!status`, `!mode`, `!profile`, `!pause`, `!resume`, `!help`) remain in WhatsApp Note-to-Self only.
+
+Setup steps:
+1. Message `@BotFather` on Telegram and run `/newbot` to create a bot and copy its `TELEGRAM_BOT_TOKEN`.
+2. Open a chat with your new bot in Telegram and send `/start` (a bot cannot message you until you initiate the chat).
+3. Get your numeric `TELEGRAM_CHAT_ID` (e.g., via `@userinfobot` or `https://api.telegram.org/bot<TOKEN>/getUpdates`).
+4. Add both variables to `.env` and restart the bot. Leave both unset/commented if you only want WhatsApp Note-to-Self alerts.
 
 ---
 

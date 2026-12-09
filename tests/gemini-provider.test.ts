@@ -389,4 +389,79 @@ describe('GeminiProvider', () => {
     process.env.GEMINI_SAFETY_THRESHOLD = 'INVALID_THRESHOLD';
     expect(() => loadEnv({ requireAiKey: false })).toThrow();
   });
+
+  it('surfaces providerFailure with quota_exhausted when all models fail with 429 RESOURCE_EXHAUSTED', async () => {
+    mockGenerateContent.mockRejectedValue(
+      Object.assign(new Error('429 RESOURCE_EXHAUSTED: quota exceeded'), { status: 429 })
+    );
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      fallbackModels: ['gemini-3.1-flash-lite'],
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    const decision = await provider.generateReply(sampleInput);
+
+    expect(decision.action).toBe('escalate');
+    expect(decision.bubbles).toEqual([]);
+    expect(decision.providerFailure).toEqual({
+      kind: 'quota_exhausted',
+      modelsTried: ['gemini-3-flash-preview', 'gemini-3.1-flash-lite'],
+      statusCode: 429,
+      summary:
+        'Kuota/rate limit Gemini habis (429 RESOURCE_EXHAUSTED) di semua model (gemini-3-flash-preview, gemini-3.1-flash-lite).',
+    });
+  });
+
+  it('surfaces quota_exhausted when primary hits 429 and fallback hits 503', async () => {
+    mockGenerateContent
+      .mockRejectedValueOnce(Object.assign(new Error('RESOURCE_EXHAUSTED'), { status: 429 }))
+      .mockRejectedValueOnce(Object.assign(new Error('RESOURCE_EXHAUSTED'), { status: 429 }))
+      .mockRejectedValue(Object.assign(new Error('UNAVAILABLE'), { status: 503 }));
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      fallbackModels: ['gemini-3.1-flash-lite'],
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    const decision = await provider.generateReply(sampleInput);
+
+    expect(decision.action).toBe('escalate');
+    expect(decision.providerFailure?.kind).toBe('quota_exhausted');
+    expect(decision.providerFailure?.modelsTried).toEqual([
+      'gemini-3-flash-preview',
+      'gemini-3.1-flash-lite',
+    ]);
+  });
+
+  it('surfaces all_models_failed when all models fail with 503 without quota errors', async () => {
+    mockGenerateContent.mockRejectedValue(
+      Object.assign(new Error('UNAVAILABLE'), { status: 503 })
+    );
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      fallbackModels: ['gemini-3.1-flash-lite'],
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    const decision = await provider.generateReply(sampleInput);
+
+    expect(decision.action).toBe('escalate');
+    expect(decision.providerFailure).toEqual({
+      kind: 'all_models_failed',
+      modelsTried: ['gemini-3-flash-preview', 'gemini-3.1-flash-lite'],
+      statusCode: 503,
+      summary:
+        'Semua model Gemini gagal/tidak tersedia (gemini-3-flash-preview, gemini-3.1-flash-lite).',
+    });
+  });
 });

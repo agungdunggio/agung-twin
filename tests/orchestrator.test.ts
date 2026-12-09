@@ -28,6 +28,7 @@ function makeEnv(): Env {
     GEMINI_API_KEY: 'test-key',
     GEMINI_MODEL: 'gemini-3-flash-preview',
     GEMINI_FALLBACK_MODELS: '',
+    GEMINI_SAFETY_THRESHOLD: 'OFF',
     DATABASE_URL: 'file::memory:',
     WA_AUTH_DIR: './data/auth',
     PERSONA_PATH: './config/persona.md',

@@ -359,7 +359,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
     if (!msg.message) return;
 
     const extracted = await extractWhatsAppContent(msg, sock, this.options.logger);
-    if (!extracted.text && !extracted.media) return;
+    if (!extracted.text && !extracted.media && !extracted.viewOnceMedia) return;
 
     this.setPreferredRemoteJid(chatId, cleanRawJid);
     this.trackIncomingJid(messageId, cleanRawJid);
@@ -392,6 +392,7 @@ export class WhatsAppAdapter implements ChannelAdapter {
       text: extracted.text,
       media: extracted.media,
       mediaType: extracted.mediaType,
+      viewOnceMedia: extracted.viewOnceMedia,
       quoted,
       timestamp,
       isGroup: rawJid.endsWith('@g.us'),

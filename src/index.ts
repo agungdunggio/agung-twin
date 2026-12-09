@@ -1,3 +1,4 @@
+import { HarmBlockThreshold } from '@google/genai';
 import { GeminiProvider } from './ai/gemini-provider.js';
 import { WhatsAppAdapter } from './channels/whatsapp/client.js';
 import { loadContactsConfig } from './config/contacts.js';
@@ -28,6 +29,7 @@ async function main(): Promise<void> {
     fallbackModels: env.GEMINI_FALLBACK_MODELS.split(',')
       .map((m) => m.trim())
       .filter(Boolean),
+    safetyThreshold: HarmBlockThreshold[env.GEMINI_SAFETY_THRESHOLD],
     logger,
   });
 

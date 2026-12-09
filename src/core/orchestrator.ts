@@ -8,6 +8,7 @@ import type {
   IncomingMessage,
   PresenceEvent,
   SelfMessageEvent,
+  ViewOnceMediaKind,
 } from '../channels/types.js';
 import type { ContactConfig } from '../config/contacts.js';
 import type { Env } from '../config/env.js';
@@ -27,6 +28,19 @@ export function formatIncomingContentForHistory(msg: IncomingMessage): string {
 export function formatOutgoingContentForHistory(text: string, quotedText?: string): string {
   if (!quotedText) return text;
   return `[membalas: "${quotedText}"] ${text}`;
+}
+
+function formatViewOnceMediaLabel(kind: ViewOnceMediaKind): string {
+  switch (kind) {
+    case 'image':
+      return 'foto sekali lihat';
+    case 'video':
+      return 'video sekali lihat';
+    case 'audio':
+      return 'voice note sekali lihat';
+    case 'unknown':
+      return 'media sekali lihat';
+  }
 }
 
 /**
@@ -475,6 +489,27 @@ export class BotOrchestrator {
     if (!contact) return;
 
     if (!(await this.deps.control.isContactActive(contact))) {
+      return;
+    }
+
+    const viewOnceMessages = batch.filter((m) => m.viewOnceMedia !== undefined);
+    if (viewOnceMessages.length > 0) {
+      const labels = [
+        ...new Set(viewOnceMessages.map((m) => formatViewOnceMediaLabel(m.viewOnceMedia!))),
+      ].join(', ');
+      const summary = batch.map((m) => `- ${m.text}`).join('\n');
+      this.deps.logger.info(
+        {
+          chatId,
+          contactId: contact.id,
+          viewOnceKinds: viewOnceMessages.map((m) => m.viewOnceMedia),
+          messageCount: batch.length,
+        },
+        'Media sekali lihat terdeteksi, eskalasi ke pemilik tanpa auto-reply'
+      );
+      await this.deps.channel.sendOwnerAlert(
+        `👁️ *Media Sekali Lihat dari ${contact.displayName}*\n${contact.displayName} mengirim ${labels}. Cek langsung di HP ya (tidak bisa dibuka dari linked device).\n\nPesan terakhir:\n${summary}`
+      );
       return;
     }
 

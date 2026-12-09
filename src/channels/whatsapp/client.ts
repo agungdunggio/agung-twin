@@ -1,17 +1,30 @@
 import { mkdirSync } from 'node:fs';
 import {
+  decodeMessageNode,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  getBinaryNodeChild,
   makeWASocket,
   useMultiFileAuthState,
+  type BinaryNode,
   type WAMessage,
   type WASocket,
 } from '@whiskeysockets/baileys';
 import type { Logger } from 'pino';
 import qrcode from 'qrcode-terminal';
-import type { ChannelAdapter, ChannelHandlers, QuotedMessageContext, SendTextOptions } from '../types.js';
+import type {
+  ChannelAdapter,
+  ChannelHandlers,
+  QuotedMessageContext,
+  SendTextOptions,
+  ViewOnceMediaKind,
+} from '../types.js';
 import { isLidJid, resolveCanonicalJid, setBoundedCacheEntry, stripDeviceSuffix } from './jid.js';
-import { extractTextFromWAMessage, extractWhatsAppContent } from './media.js';
+import {
+  extractTextFromWAMessage,
+  extractWhatsAppContent,
+  parseViewOnceMediaHint,
+} from './media.js';
 
 export interface WhatsAppAdapterOptions {
   authDir: string;
@@ -41,6 +54,8 @@ export class WhatsAppAdapter implements ChannelAdapter {
   private readonly incomingJidQueue: string[] = [];
   private readonly incomingRawMessages = new Map<string, WAMessage>();
   private readonly incomingRawMessageQueue: string[] = [];
+  private readonly handledViewOnceIds = new Set<string>();
+  private readonly handledViewOnceQueue: string[] = [];
   private readonly watchJidSet: Set<string>;
 
   constructor(private readonly options: WhatsAppAdapterOptions) {
@@ -130,6 +145,16 @@ export class WhatsAppAdapter implements ChannelAdapter {
     while (this.botSentQueue.length > MAX_TRACKED_SENT_IDS) {
       const oldest = this.botSentQueue.shift();
       if (oldest) this.botSentIds.delete(oldest);
+    }
+  }
+
+  private trackHandledViewOnceId(id: string): void {
+    if (this.handledViewOnceIds.has(id)) return;
+    this.handledViewOnceIds.add(id);
+    this.handledViewOnceQueue.push(id);
+    while (this.handledViewOnceQueue.length > MAX_TRACKED_SENT_IDS) {
+      const oldest = this.handledViewOnceQueue.shift();
+      if (oldest) this.handledViewOnceIds.delete(oldest);
     }
   }
 
@@ -293,6 +318,12 @@ export class WhatsAppAdapter implements ChannelAdapter {
       }
     });
 
+    sock.ws?.on?.('CB:message', (node: BinaryNode) => {
+      void this.handleRawMessageNode(sock, node).catch((err) => {
+        this.options.logger.debug({ err }, 'Error inspecting raw WhatsApp message node for view-once');
+      });
+    });
+
     sock.ev.on('presence.update', async ({ id, presences }) => {
       if (!presences || !id || id.endsWith('@g.us')) return;
       const chatId = await this.resolveChatId(sock, id);
@@ -327,7 +358,47 @@ export class WhatsAppAdapter implements ChannelAdapter {
     });
   }
 
-  private async handleUpsertMessage(sock: WASocket, msg: WAMessage): Promise<void> {
+  private async handleRawMessageNode(sock: WASocket, node: BinaryNode): Promise<void> {
+    if (!node?.attrs || node.attrs.offline) return;
+
+    const from = node.attrs.from;
+    if (
+      !from ||
+      from === 'status@broadcast' ||
+      from.endsWith('@g.us') ||
+      from.endsWith('@newsletter')
+    ) {
+      return;
+    }
+
+    const unavailableNode = getBinaryNodeChild(node, 'unavailable');
+    const unavailableType = unavailableNode?.attrs?.type;
+    if (typeof unavailableType !== 'string' || !unavailableType.includes('view_once')) {
+      return;
+    }
+
+    if (getBinaryNodeChild(node, 'enc') || getBinaryNodeChild(node, 'plaintext')) {
+      return;
+    }
+
+    const { fullMessage } = decodeMessageNode(
+      node,
+      sock.user?.id ?? sock.authState?.creds?.me?.id ?? '',
+      sock.user?.lid ?? sock.authState?.creds?.me?.lid ?? ''
+    );
+    (fullMessage.key as { isViewOnce?: boolean }).isViewOnce = true;
+
+    const viewOnceHint = parseViewOnceMediaHint(
+      node.attrs.mediatype ?? unavailableNode?.attrs?.mediatype
+    );
+    await this.handleUpsertMessage(sock, fullMessage, viewOnceHint);
+  }
+
+  private async handleUpsertMessage(
+    sock: WASocket,
+    msg: WAMessage,
+    viewOnceHint?: ViewOnceMediaKind
+  ): Promise<void> {
     const rawJid = msg.key.remoteJid;
     const messageId = msg.key.id;
     if (!rawJid || !messageId || rawJid === 'status@broadcast' || rawJid.endsWith('@g.us')) return;
@@ -356,10 +427,19 @@ export class WhatsAppAdapter implements ChannelAdapter {
 
     if (this.watchJidSet.size > 0 && !this.isWatchedJid(chatId, cleanRawJid)) return;
 
-    if (!msg.message) return;
+    const isKeyViewOnce =
+      Boolean((msg.key as { isViewOnce?: boolean }).isViewOnce) || Boolean(viewOnceHint);
+    if (!msg.message && !isKeyViewOnce) return;
 
-    const extracted = await extractWhatsAppContent(msg, sock, this.options.logger);
+    const extracted = await extractWhatsAppContent(msg, sock, this.options.logger, viewOnceHint);
     if (!extracted.text && !extracted.media && !extracted.viewOnceMedia) return;
+
+    if (extracted.viewOnceMedia) {
+      if (this.handledViewOnceIds.has(messageId)) {
+        return;
+      }
+      this.trackHandledViewOnceId(messageId);
+    }
 
     this.setPreferredRemoteJid(chatId, cleanRawJid);
     this.trackIncomingJid(messageId, cleanRawJid);

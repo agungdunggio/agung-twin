@@ -44,6 +44,7 @@ function unwrapMessageWithMeta(raw?: WAMessage['message'] | null): UnwrappedMess
       current.viewOnceMessage?.message ??
       current.viewOnceMessageV2?.message ??
       current.viewOnceMessageV2Extension?.message ??
+      current.deviceSentMessage?.message ??
       undefined;
     if (!next) break;
     current = next;
@@ -73,6 +74,18 @@ export function formatViewOnceLabel(kind: ViewOnceMediaKind): string {
 }
 
 /**
+ * Maps WhatsApp stanza `mediatype` hints on unavailable View Once messages into `ViewOnceMediaKind`.
+ */
+export function parseViewOnceMediaHint(mediaType?: string | null): ViewOnceMediaKind | undefined {
+  const normalized = mediaType?.trim().toLowerCase();
+  if (!normalized) return undefined;
+  if (normalized === 'image') return 'image';
+  if (normalized === 'video' || normalized === 'gif' || normalized === 'ptv') return 'video';
+  if (normalized === 'audio' || normalized === 'ptt') return 'audio';
+  return undefined;
+}
+
+/**
  * Detects whether a WhatsApp message (or wrapped/quoted message) is View Once ("sekali lihat") media.
  */
 export function detectViewOnceMedia(raw?: WAMessage['message'] | null): ViewOnceMediaKind | undefined {
@@ -83,6 +96,9 @@ export function detectViewOnceMedia(raw?: WAMessage['message'] | null): ViewOnce
     return 'image';
   }
   if (content.videoMessage && (isViewOnceWrapper || Boolean(content.videoMessage.viewOnce))) {
+    return 'video';
+  }
+  if (content.ptvMessage && (isViewOnceWrapper || Boolean(content.ptvMessage.viewOnce))) {
     return 'video';
   }
   if (content.audioMessage && (isViewOnceWrapper || Boolean(content.audioMessage.viewOnce))) {
@@ -174,17 +190,16 @@ export function extractQuotedFromWAMessage(msg: WAMessage): ExtractedQuotedMessa
 export async function extractWhatsAppContent(
   msg: WAMessage,
   sock: WASocket,
-  logger: Logger
+  logger: Logger,
+  viewOnceHint?: ViewOnceMediaKind
 ): Promise<ExtractedWhatsAppContent> {
   const m = unwrapMessageContent(msg.message);
   const text = extractTextFromWAMessage(msg);
   const quoted = extractQuotedFromWAMessage(msg);
 
-  if (!m) {
-    return { text, quoted };
-  }
-
-  const viewOnceMedia = detectViewOnceMedia(msg.message);
+  const isKeyViewOnce = Boolean((msg.key as { isViewOnce?: boolean } | undefined)?.isViewOnce);
+  const viewOnceMedia =
+    detectViewOnceMedia(msg.message) ?? viewOnceHint ?? (isKeyViewOnce ? 'unknown' : undefined);
   if (viewOnceMedia) {
     const label = formatViewOnceLabel(viewOnceMedia);
     return {
@@ -193,6 +208,10 @@ export async function extractWhatsAppContent(
       viewOnceMedia,
       quoted,
     };
+  }
+
+  if (!m) {
+    return { text, quoted };
   }
 
   if (m.stickerMessage) {

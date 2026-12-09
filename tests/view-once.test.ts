@@ -27,6 +27,7 @@ import { BotRepository } from '../src/db/repository.js';
 const mockDownloadMediaMessage = vi.fn();
 const mockSocketSendMessage = vi.fn();
 const mockSocketEvHandlers = new Map<string, (payload: unknown) => unknown>();
+const mockSocketWsHandlers = new Map<string, (payload: unknown) => unknown>();
 
 vi.mock('@whiskeysockets/baileys', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@whiskeysockets/baileys')>();
@@ -45,6 +46,11 @@ vi.mock('@whiskeysockets/baileys', async (importOriginal) => {
           mockSocketEvHandlers.set(event, cb);
         },
       },
+      ws: {
+        on: (event: string, cb: (payload: unknown) => unknown) => {
+          mockSocketWsHandlers.set(event, cb);
+        },
+      },
       sendMessage: mockSocketSendMessage,
       readMessages: vi.fn(),
       sendPresenceUpdate: vi.fn(),
@@ -59,6 +65,7 @@ describe('View Once ("sekali lihat") media detection & escalation', () => {
     mockDownloadMediaMessage.mockReset();
     mockSocketSendMessage.mockReset();
     mockSocketEvHandlers.clear();
+    mockSocketWsHandlers.clear();
   });
 
   describe('detectViewOnceMedia & extractWhatsAppContent', () => {
@@ -183,6 +190,15 @@ describe('View Once ("sekali lihat") media detection & escalation', () => {
           expectedMediaType: undefined,
           expectedText: '[mengirim media sekali lihat]',
         },
+        {
+          name: 'inner ptvMessage.viewOnce flag',
+          message: {
+            ptvMessage: { mimetype: 'video/mp4', viewOnce: true },
+          },
+          expectedKind: 'video',
+          expectedMediaType: 'video',
+          expectedText: '[mengirim video sekali lihat]',
+        },
       ];
 
       for (const tc of cases) {
@@ -200,6 +216,29 @@ describe('View Once ("sekali lihat") media detection & escalation', () => {
         expect(extracted.text, tc.name).toBe(tc.expectedText);
       }
 
+      expect(mockDownloadMediaMessage).not.toHaveBeenCalled();
+    });
+
+    it('detects Linked Device unavailable view-once via key.isViewOnce even when message is undefined', async () => {
+      const msg = {
+        key: {
+          id: 'vo-key-only',
+          remoteJid: '6280000000000@s.whatsapp.net',
+          fromMe: false,
+          isViewOnce: true,
+        },
+        message: undefined,
+      } as unknown as WAMessage;
+
+      const unknownExtracted = await extractWhatsAppContent(msg, fakeSock, logger);
+      expect(unknownExtracted.viewOnceMedia).toBe('unknown');
+      expect(unknownExtracted.mediaType).toBeUndefined();
+      expect(unknownExtracted.text).toBe('[mengirim media sekali lihat]');
+
+      const hintedExtracted = await extractWhatsAppContent(msg, fakeSock, logger, 'image');
+      expect(hintedExtracted.viewOnceMedia).toBe('image');
+      expect(hintedExtracted.mediaType).toBe('image');
+      expect(hintedExtracted.text).toBe('[mengirim foto sekali lihat]');
       expect(mockDownloadMediaMessage).not.toHaveBeenCalled();
     });
 
@@ -304,6 +343,192 @@ describe('View Once ("sekali lihat") media detection & escalation', () => {
           mediaType: 'video',
           viewOnceMedia: 'video',
           media: undefined,
+        });
+      } finally {
+        rmSync(tmpAuthDir, { recursive: true, force: true });
+      }
+    });
+
+    it('emits IncomingMessage when Linked Device receives key.isViewOnce=true with undefined message', async () => {
+      const tmpAuthDir = mkdtempSync(join(tmpdir(), 'agung-twin-vo-key-'));
+      try {
+        const adapter = new WhatsAppAdapter({
+          authDir: tmpAuthDir,
+          watchJids: ['6280000000000@s.whatsapp.net'],
+          logger: pino({ level: 'silent' }),
+        });
+
+        const received: IncomingMessage[] = [];
+        adapter.setHandlers({
+          onIncomingMessage: (msg) => {
+            received.push(msg);
+          },
+        });
+
+        await adapter.start();
+        await mockSocketEvHandlers.get('connection.update')?.({ connection: 'open' });
+
+        const upsert = mockSocketEvHandlers.get('messages.upsert');
+        await upsert?.({
+          type: 'notify',
+          messages: [
+            {
+              key: {
+                id: 'vo-unavail-1',
+                remoteJid: '6280000000000@s.whatsapp.net',
+                fromMe: false,
+                isViewOnce: true,
+              },
+              message: undefined,
+              messageTimestamp: 1700000001,
+              pushName: 'Teman',
+            } as unknown as WAMessage,
+          ],
+        });
+
+        expect(mockDownloadMediaMessage).not.toHaveBeenCalled();
+        expect(received).toHaveLength(1);
+        expect(received[0]).toMatchObject({
+          messageId: 'vo-unavail-1',
+          chatId: '6280000000000@s.whatsapp.net',
+          text: '[mengirim media sekali lihat]',
+          viewOnceMedia: 'unknown',
+          media: undefined,
+        });
+      } finally {
+        rmSync(tmpAuthDir, { recursive: true, force: true });
+      }
+    });
+
+    it('detects raw CB:message view_once_unavailable_fanout stanzas, filters noise, and deduplicates against messages.upsert', async () => {
+      const tmpAuthDir = mkdtempSync(join(tmpdir(), 'agung-twin-vo-raw-'));
+      try {
+        const adapter = new WhatsAppAdapter({
+          authDir: tmpAuthDir,
+          watchJids: ['6280000000000@s.whatsapp.net'],
+          logger: pino({ level: 'silent' }),
+        });
+
+        const received: IncomingMessage[] = [];
+        adapter.setHandlers({
+          onIncomingMessage: (msg) => {
+            received.push(msg);
+          },
+        });
+
+        await adapter.start();
+        await mockSocketEvHandlers.get('connection.update')?.({ connection: 'open' });
+
+        const cbMessage = mockSocketWsHandlers.get('CB:message');
+        expect(cbMessage).toBeDefined();
+
+        // Ignored: offline stanza
+        cbMessage?.({
+          tag: 'message',
+          attrs: {
+            id: 'vo-offline',
+            from: '6280000000000@s.whatsapp.net',
+            t: '1700000000',
+            offline: '0',
+          },
+          content: [{ tag: 'unavailable', attrs: { type: 'view_once_unavailable_fanout' } }],
+        });
+
+        // Ignored: group stanza
+        cbMessage?.({
+          tag: 'message',
+          attrs: {
+            id: 'vo-group',
+            from: '120363000000000000@g.us',
+            participant: '6280000000000@s.whatsapp.net',
+            t: '1700000001',
+          },
+          content: [{ tag: 'unavailable', attrs: { type: 'view_once_unavailable_fanout' } }],
+        });
+
+        // Ignored: unwatched sender
+        cbMessage?.({
+          tag: 'message',
+          attrs: {
+            id: 'vo-unwatched',
+            from: '6281111111111@s.whatsapp.net',
+            t: '1700000002',
+          },
+          content: [{ tag: 'unavailable', attrs: { type: 'view_once_unavailable_fanout' } }],
+        });
+
+        // Ignored: stanza has <enc> (normal encrypted path handles it)
+        cbMessage?.({
+          tag: 'message',
+          attrs: {
+            id: 'vo-with-enc',
+            from: '6280000000000@s.whatsapp.net',
+            t: '1700000003',
+          },
+          content: [
+            { tag: 'unavailable', attrs: { type: 'view_once_unavailable_fanout' } },
+            { tag: 'enc', attrs: { type: 'msg', v: '2' }, content: new Uint8Array([1]) },
+          ],
+        });
+
+        // Accepted: LID fanout with sender_pn matching watched PN + mediatype=image
+        cbMessage?.({
+          tag: 'message',
+          attrs: {
+            id: 'vo-fanout-1',
+            from: '100000000000001@lid',
+            sender_pn: '6280000000000@s.whatsapp.net',
+            t: '1700000004',
+            mediatype: 'image',
+          },
+          content: [{ tag: 'unavailable', attrs: { type: 'view_once_unavailable_fanout' } }],
+        });
+
+        // Accepted once + deduplicated when messages.upsert also fires for <unavailable type="view_once"/>
+        cbMessage?.({
+          tag: 'message',
+          attrs: {
+            id: 'vo-dup-1',
+            from: '6280000000000@s.whatsapp.net',
+            t: '1700000005',
+          },
+          content: [{ tag: 'unavailable', attrs: { type: 'view_once' } }],
+        });
+
+        await vi.waitFor(() => {
+          expect(received).toHaveLength(2);
+        });
+
+        const upsert = mockSocketEvHandlers.get('messages.upsert');
+        await upsert?.({
+          type: 'notify',
+          messages: [
+            {
+              key: {
+                id: 'vo-dup-1',
+                remoteJid: '6280000000000@s.whatsapp.net',
+                fromMe: false,
+                isViewOnce: true,
+              },
+              message: undefined,
+              messageTimestamp: 1700000005,
+            } as unknown as WAMessage,
+          ],
+        });
+
+        expect(received).toHaveLength(2);
+        expect(received[0]).toMatchObject({
+          messageId: 'vo-fanout-1',
+          chatId: '6280000000000@s.whatsapp.net',
+          text: '[mengirim foto sekali lihat]',
+          mediaType: 'image',
+          viewOnceMedia: 'image',
+        });
+        expect(received[1]).toMatchObject({
+          messageId: 'vo-dup-1',
+          chatId: '6280000000000@s.whatsapp.net',
+          text: '[mengirim media sekali lihat]',
+          viewOnceMedia: 'unknown',
         });
       } finally {
         rmSync(tmpAuthDir, { recursive: true, force: true });

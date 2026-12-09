@@ -14,6 +14,7 @@ import type { ContactConfig } from '../config/contacts.js';
 import type { Env } from '../config/env.js';
 import type { BotRepository } from '../db/repository.js';
 import { styleSampleDataSchema, type StyleSampleData } from '../importers/whatsapp-export.js';
+import type { OwnerAlertNotifier } from '../notifications/telegram.js';
 import { ControlService } from './control.js';
 import { boundBatchMessages, MessageDebouncer } from './debouncer.js';
 import { HumanReplySender } from './human-sender.js';
@@ -91,6 +92,8 @@ export function resolveBatchReplyToMessageIds(
   return normalized.map((index) => (index === null ? undefined : batch[index - 1]?.messageId));
 }
 
+export const DEFAULT_AI_FAILURE_ALERT_COOLDOWN_MS = 60 * 60 * 1000;
+
 export interface ProcessBatchOptions {
   isPostPauseCatchup?: boolean;
 }
@@ -105,6 +108,8 @@ export interface OrchestratorDeps {
   debouncer: MessageDebouncer;
   humanSender: HumanReplySender;
   contactConfigs: ContactConfig[];
+  alertNotifier?: OwnerAlertNotifier;
+  aiFailureAlertCooldownMs?: number;
   now?: () => number;
 }
 
@@ -121,6 +126,7 @@ export class BotOrchestrator {
   >();
   private readonly latestIncomingMessageIdByChat = new Map<string, string>();
   private readonly now: () => number;
+  private lastAiFailureAlertAt: number | undefined;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.now = deps.now ?? (() => Date.now());
@@ -201,6 +207,18 @@ export class BotOrchestrator {
     this.queuedBatchesByChat.clear();
     this.latestIncomingMessageIdByChat.clear();
     this.deps.debouncer.clearAll();
+  }
+
+  private async sendEscalationAlert(text: string): Promise<void> {
+    try {
+      if (this.deps.alertNotifier) {
+        await this.deps.alertNotifier.notify(text);
+        return;
+      }
+      await this.deps.channel.sendOwnerAlert(text);
+    } catch (err) {
+      this.deps.logger.warn({ err }, 'Failed to deliver owner escalation alert');
+    }
   }
 
   private async handleIncoming(msg: IncomingMessage): Promise<void> {
@@ -317,6 +335,18 @@ export class BotOrchestrator {
             }
           }
         }
+      } else if (cmd === '!profile') {
+        const allContacts = await this.deps.repo.listContacts();
+        for (const c of allContacts) {
+          const existingCfg = this.configByExternalId.get(c.externalId);
+          if (existingCfg) {
+            this.configByExternalId.set(c.externalId, {
+              ...existingCfg,
+              languageStyle: c.languageStyle,
+              closeness: c.closeness,
+            });
+          }
+        }
       }
 
       await this.deps.channel.sendOwnerAlert(reply);
@@ -359,7 +389,7 @@ export class BotOrchestrator {
     if (!cfg) return;
 
     const callLabel = event.isVideo ? 'video call' : 'telepon suara';
-    await this.deps.channel.sendOwnerAlert(
+    await this.sendEscalationAlert(
       `📞 *${cfg.displayName}* lagi ${callLabel} kamu di WhatsApp! Segera cek HP ya.`
     );
   }
@@ -507,7 +537,7 @@ export class BotOrchestrator {
         },
         'Media sekali lihat terdeteksi, eskalasi ke pemilik tanpa auto-reply'
       );
-      await this.deps.channel.sendOwnerAlert(
+      await this.sendEscalationAlert(
         `👁️ *Media Sekali Lihat dari ${contact.displayName}*\n${contact.displayName} mengirim ${labels}. Cek langsung di HP ya (tidak bisa dibuka dari linked device).\n\nPesan terakhir:\n${summary}`
       );
       return;
@@ -549,6 +579,40 @@ export class BotOrchestrator {
         await this.deps.repo.addMemories(contact.id, decision.newMemories, 'auto');
       }
 
+      if (decision.providerFailure) {
+        const nowMs = this.now();
+        const cooldownMs =
+          this.deps.aiFailureAlertCooldownMs ?? DEFAULT_AI_FAILURE_ALERT_COOLDOWN_MS;
+        if (
+          this.lastAiFailureAlertAt !== undefined &&
+          nowMs - this.lastAiFailureAlertAt < cooldownMs
+        ) {
+          this.deps.logger.warn(
+            {
+              chatId,
+              failureKind: decision.providerFailure.kind,
+              cooldownMs,
+            },
+            'AI quota/outage owner alert suppressed by cooldown'
+          );
+          return;
+        }
+
+        this.lastAiFailureAlertAt = nowMs;
+        const title =
+          decision.providerFailure.kind === 'quota_exhausted'
+            ? '🚨 *AI Quota Habis (Gemini)*'
+            : '🚨 *AI Gangguan / Semua Model Gagal*';
+        const statusLine =
+          decision.providerFailure.statusCode !== undefined
+            ? `\nStatus: ${decision.providerFailure.statusCode}`
+            : '';
+        await this.sendEscalationAlert(
+          `${title}\n${decision.providerFailure.summary}${statusLine}\nKontak terdampak: ${contact.displayName}\n\nAlert berikutnya ditahan selama 60 menit agar tidak spam.`
+        );
+        return;
+      }
+
       if (decision.action === 'ignore') {
         this.deps.logger.info(
           {
@@ -564,7 +628,7 @@ export class BotOrchestrator {
 
       if (decision.action === 'escalate') {
         const summary = batch.map((m) => `- ${m.text}`).join('\n');
-        await this.deps.channel.sendOwnerAlert(
+        await this.sendEscalationAlert(
           `⚠️ *Eskalasi dari ${contact.displayName}*\nAlasan: ${decision.escalationReason ?? 'Butuh perhatian pemilik akun'}\n\nPesan terakhir:\n${summary}`
         );
         return;
@@ -625,7 +689,7 @@ export class BotOrchestrator {
       }
 
       if (!result.cancelled && decision.action === 'reply_and_escalate') {
-        await this.deps.channel.sendOwnerAlert(
+        await this.sendEscalationAlert(
           `🔔 *Info dari ${contact.displayName}* (bot sudah balas singkat)\nAlasan: ${decision.escalationReason ?? 'Perlu dicek pemilik akun'}\nBalasan bot: ${result.sentBubbles.join(' | ')}`
         );
       }

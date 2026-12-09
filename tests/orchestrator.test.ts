@@ -443,4 +443,151 @@ describe('BotOrchestrator post-pause catch-up', () => {
     expect(systemInstruction).toContain('Aturan tingkat kedekatan (close)');
     expect(userText).toContain('Catatan batch: hanya ada 1 pesan masuk, jadi `replyTo` WAJIB `null`');
   });
+
+  it('routes escalation alerts through alertNotifier while keeping ! commands in Note-to-Self only', async () => {
+    const notifierAlerts: string[] = [];
+    const customOrchestrator = new BotOrchestrator({
+      env: makeEnv(),
+      logger: pino({ level: 'silent' }),
+      repo,
+      channel: {
+        name: 'whatsapp',
+        start: async () => {},
+        stop: async () => {},
+        markAsRead: async () => {},
+        setTyping: async () => {},
+        sendText: (chatId, text, options) => sendTextMock(chatId, text, options),
+        sendOwnerAlert: async (text) => {
+          ownerAlerts.push(text);
+        },
+        setHandlers: (h) => {
+          handlers = h;
+        },
+      },
+      ai: {
+        generateReply: (input) => generateReplyMock(input),
+      },
+      control,
+      debouncer,
+      humanSender: new HumanReplySender(),
+      contactConfigs: makeContactConfigs(),
+      alertNotifier: {
+        notify: async (msg) => {
+          notifierAlerts.push(msg);
+        },
+      },
+    });
+    customOrchestrator.register();
+
+    await handlers.onSelfMessage?.(makeSelfMessage('cmd-1', '!status', CHAT_A, true));
+    expect(ownerAlerts).toHaveLength(1);
+    expect(notifierAlerts).toHaveLength(0);
+
+    await handlers.onCall?.({ channel: 'whatsapp', chatId: CHAT_A, isVideo: false });
+    expect(notifierAlerts).toHaveLength(1);
+    expect(notifierAlerts[0]).toContain('telepon suara');
+
+    generateReplyMock.mockResolvedValueOnce({
+      action: 'escalate',
+      bubbles: [],
+      escalationReason: 'Butuh keputusan langsung',
+      newMemories: [],
+    });
+    await customOrchestrator.processBatch(CHAT_A, [makeIncoming('m-esc', 'pinjem duit dong', CHAT_A)]);
+    expect(notifierAlerts).toHaveLength(2);
+    expect(notifierAlerts[1]).toContain('Eskalasi dari Budi');
+
+    generateReplyMock.mockResolvedValueOnce({
+      action: 'reply_and_escalate',
+      bubbles: ['bentar ya'],
+      escalationReason: 'Ajak ketemu besok',
+      newMemories: [],
+    });
+    await customOrchestrator.processBatch(CHAT_A, [makeIncoming('m-re', 'besok ketemu?', CHAT_A)]);
+    expect(notifierAlerts).toHaveLength(3);
+    expect(notifierAlerts[2]).toContain('Info dari Budi');
+    expect(ownerAlerts).toHaveLength(1);
+  });
+
+  it('applies live !profile updates immediately to subsequent AI replies without restart', async () => {
+    await handlers.onSelfMessage?.(makeSelfMessage('p1', '!profile contact-a closeness close', CHAT_A, true));
+    await handlers.onSelfMessage?.(makeSelfMessage('p2', '!profile contact-a style local', CHAT_A, true));
+
+    expect(ownerAlerts).toHaveLength(2);
+    expect(ownerAlerts[0]).toContain('closeness: *close*');
+    expect(ownerAlerts[1]).toContain('languageStyle: *local*');
+
+    await orchestrator.processBatch(CHAT_A, [makeIncoming('m1', 'halo bro', CHAT_A)]);
+    expect(generateReplyMock).toHaveBeenCalledTimes(1);
+    const generationInput = generateReplyMock.mock.calls[0]?.[0];
+    expect(generationInput?.contact.closeness).toBe('close');
+    expect(generationInput?.contact.languageStyle).toBe('local');
+  });
+
+  it('sends concise AI quota/failure owner alert with 60-minute cooldown', async () => {
+    const notifierAlerts: string[] = [];
+    const customOrchestrator = new BotOrchestrator({
+      env: makeEnv(),
+      logger: pino({ level: 'silent' }),
+      repo,
+      channel: {
+        name: 'whatsapp',
+        start: async () => {},
+        stop: async () => {},
+        markAsRead: async () => {},
+        setTyping: async () => {},
+        sendText: (chatId, text, options) => sendTextMock(chatId, text, options),
+        sendOwnerAlert: async (text) => {
+          ownerAlerts.push(text);
+        },
+        setHandlers: (h) => {
+          handlers = h;
+        },
+      },
+      ai: {
+        generateReply: (input) => generateReplyMock(input),
+      },
+      control,
+      debouncer,
+      humanSender: new HumanReplySender(),
+      contactConfigs: makeContactConfigs(),
+      alertNotifier: {
+        notify: async (msg) => {
+          notifierAlerts.push(msg);
+        },
+      },
+    });
+    customOrchestrator.register();
+
+    generateReplyMock.mockResolvedValue({
+      action: 'escalate',
+      bubbles: [],
+      escalationReason: 'Kuota/rate limit Gemini habis',
+      newMemories: [],
+      providerFailure: {
+        kind: 'quota_exhausted',
+        modelsTried: ['gemini-3-flash-preview', 'gemini-3.1-flash-lite'],
+        statusCode: 429,
+        summary: 'Kuota/rate limit Gemini habis (429 RESOURCE_EXHAUSTED) di semua model.',
+      },
+    });
+
+    await customOrchestrator.processBatch(CHAT_A, [makeIncoming('m1', 'halo', CHAT_A)]);
+    expect(notifierAlerts).toHaveLength(1);
+    expect(notifierAlerts[0]).toContain('AI Quota Habis');
+    expect(notifierAlerts[0]).toContain('Status: 429');
+    expect(notifierAlerts[0]).toContain('Budi');
+    expect(notifierAlerts[0]).toContain('60 menit');
+
+    // 10 minutes later: suppressed by 60-minute cooldown
+    vi.advanceTimersByTime(10 * 60_000);
+    await customOrchestrator.processBatch(CHAT_B, [makeIncoming('m2', 'tes', CHAT_B)]);
+    expect(notifierAlerts).toHaveLength(1);
+
+    // 50 more minutes later (60m total): cooldown expired -> sends new alert
+    vi.advanceTimersByTime(50 * 60_000);
+    await customOrchestrator.processBatch(CHAT_B, [makeIncoming('m3', 'halo lagi', CHAT_B)]);
+    expect(notifierAlerts).toHaveLength(2);
+    expect(notifierAlerts[1]).toContain('Rina');
+  });
 });

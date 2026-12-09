@@ -64,6 +64,21 @@ function isModelNotFoundError(err: unknown): boolean {
   return /\bNOT_FOUND\b/i.test(message);
 }
 
+function isQuotaExhaustedError(err: unknown): boolean {
+  const status = (err as { status?: number } | null | undefined)?.status;
+  if (status === 429) return true;
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return /\b(429|RESOURCE_EXHAUSTED|quota|rate limit)\b/i.test(message);
+}
+
+function extractErrorStatusCode(err: unknown): number | undefined {
+  const status = (err as { status?: number } | null | undefined)?.status;
+  if (typeof status === 'number') return status;
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  const match = message.match(/\b(429|503|502|504|500|404)\b/);
+  return match ? Number(match[1]) : undefined;
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0 || signal?.aborted) return Promise.resolve();
   return new Promise((resolve) => {
@@ -142,6 +157,7 @@ export class GeminiProvider implements AIProvider {
     const safetySettings = buildGeminiSafetySettings(this.options.safetyThreshold);
 
     let lastErr: unknown;
+    let sawQuotaError = false;
 
     for (const model of models) {
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -224,6 +240,9 @@ export class GeminiProvider implements AIProvider {
           }
 
           lastErr = err;
+          if (isQuotaExhaustedError(err)) {
+            sawQuotaError = true;
+          }
 
           if (isTransientError(err) && attempt < maxAttempts) {
             this.options.logger.warn(
@@ -256,12 +275,27 @@ export class GeminiProvider implements AIProvider {
       }
     }
 
-    this.options.logger.error({ err: lastErr, models }, 'All Gemini models failed, escalating safely');
+    const failureKind = sawQuotaError ? 'quota_exhausted' : 'all_models_failed';
+    const statusCode = extractErrorStatusCode(lastErr) ?? (sawQuotaError ? 429 : undefined);
+    const summary = sawQuotaError
+      ? `Kuota/rate limit Gemini habis (429 RESOURCE_EXHAUSTED) di semua model (${models.join(', ')}).`
+      : `Semua model Gemini gagal/tidak tersedia (${models.join(', ')}).`;
+
+    this.options.logger.error(
+      { err: lastErr, models, failureKind, statusCode },
+      'All Gemini models failed, escalating safely'
+    );
     return {
       action: 'escalate',
       bubbles: [],
-      escalationReason: 'Gagal memproses respons AI secara aman.',
+      escalationReason: summary,
       newMemories: [],
+      providerFailure: {
+        kind: failureKind,
+        modelsTried: models,
+        ...(statusCode !== undefined ? { statusCode } : {}),
+        summary,
+      },
     };
   }
 }

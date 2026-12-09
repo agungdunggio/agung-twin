@@ -10,6 +10,11 @@ import { HumanReplySender } from './core/human-sender.js';
 import { BotOrchestrator } from './core/orchestrator.js';
 import { createDatabase } from './db/index.js';
 import { BotRepository } from './db/repository.js';
+import {
+  CompositeOwnerAlertNotifier,
+  TelegramAlertNotifier,
+  type AlertSink,
+} from './notifications/telegram.js';
 
 async function main(): Promise<void> {
   const env = loadEnv({ requireAiKey: true });
@@ -48,6 +53,25 @@ async function main(): Promise<void> {
 
   let orchestrator!: BotOrchestrator;
 
+  const alertSinks: AlertSink[] = [
+    {
+      name: 'whatsapp-note-to-self',
+      notifier: { notify: (text) => channel.sendOwnerAlert(text) },
+    },
+  ];
+  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+    alertSinks.push({
+      name: 'telegram',
+      notifier: new TelegramAlertNotifier({
+        botToken: env.TELEGRAM_BOT_TOKEN,
+        chatId: env.TELEGRAM_CHAT_ID,
+        logger,
+      }),
+    });
+    logger.info('Telegram owner alert notifier enabled');
+  }
+  const alertNotifier = new CompositeOwnerAlertNotifier(alertSinks, logger);
+
   const debouncer = new MessageDebouncer({
     defaultTiming: {
       debounceMs: env.DEBOUNCE_MS,
@@ -69,6 +93,7 @@ async function main(): Promise<void> {
     debouncer,
     humanSender,
     contactConfigs,
+    alertNotifier,
   });
 
   orchestrator.register();

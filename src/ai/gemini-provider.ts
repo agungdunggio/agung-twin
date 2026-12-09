@@ -1,4 +1,10 @@
-import { GoogleGenAI, type Part } from '@google/genai';
+import {
+  GoogleGenAI,
+  HarmBlockThreshold,
+  HarmCategory,
+  type Part,
+  type SafetySetting,
+} from '@google/genai';
 import type { Logger } from 'pino';
 import { buildReplyPrompt } from './prompt-builder.js';
 import {
@@ -8,10 +14,30 @@ import {
   type ReplyGenerationInput,
 } from './types.js';
 
+export const DEFAULT_GEMINI_SAFETY_THRESHOLD: HarmBlockThreshold = HarmBlockThreshold.OFF;
+
+export const GEMINI_SAFETY_CATEGORIES: readonly HarmCategory[] = [
+  HarmCategory.HARM_CATEGORY_HARASSMENT,
+  HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+  HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+  HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+];
+
+/** Builds Gemini safety settings across core harm categories for casual chat tolerance. */
+export function buildGeminiSafetySettings(
+  threshold: HarmBlockThreshold = DEFAULT_GEMINI_SAFETY_THRESHOLD
+): SafetySetting[] {
+  return GEMINI_SAFETY_CATEGORIES.map((category) => ({
+    category,
+    threshold,
+  }));
+}
+
 export interface GeminiProviderOptions {
   apiKey: string;
   model: string;
   fallbackModels?: string[];
+  safetyThreshold?: HarmBlockThreshold;
   apiVersion?: string;
   retryDelayMs?: number;
   maxAttemptsPerModel?: number;
@@ -113,6 +139,7 @@ export class GeminiProvider implements AIProvider {
     ];
     const maxAttempts = Math.max(1, this.options.maxAttemptsPerModel ?? 2);
     const retryDelayMs = this.options.retryDelayMs ?? 1500;
+    const safetySettings = buildGeminiSafetySettings(this.options.safetyThreshold);
 
     let lastErr: unknown;
 
@@ -135,9 +162,31 @@ export class GeminiProvider implements AIProvider {
               systemInstruction,
               responseMimeType: 'application/json',
               temperature: 0.7,
+              safetySettings,
               ...(input.signal ? { abortSignal: input.signal } : {}),
             },
           });
+
+          const blockReason = response.promptFeedback?.blockReason;
+          const finishReason = response.candidates?.[0]?.finishReason;
+          if (
+            Boolean(blockReason) ||
+            finishReason === 'SAFETY' ||
+            finishReason === 'PROHIBITED_CONTENT' ||
+            finishReason === 'BLOCKLIST' ||
+            finishReason === 'SPII'
+          ) {
+            this.options.logger.warn(
+              { model, blockReason, finishReason },
+              'Gemini blocked content due to safety policy, escalating safely'
+            );
+            return {
+              action: 'escalate',
+              bubbles: [],
+              escalationReason: 'Konten diblokir oleh filter keamanan AI, butuh dicek pemilik akun.',
+              newMemories: [],
+            };
+          }
 
           const rawText = response.text ?? '';
           const parsedJson = JSON.parse(stripJsonFences(rawText));

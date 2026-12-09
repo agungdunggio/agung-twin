@@ -82,7 +82,7 @@ export class BotRepository {
     contactId: string;
     role: 'user' | 'assistant' | 'owner_manual';
     content: string;
-    mediaType?: 'image' | 'audio' | 'sticker' | null;
+    mediaType?: 'image' | 'audio' | 'sticker' | 'video' | null;
     externalMessageId?: string | null;
     createdAt?: number;
   }): Promise<void> {

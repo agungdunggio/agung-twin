@@ -6,6 +6,16 @@ import {
   type ResponseMode,
 } from '../core/response-mode.js';
 
+export const geminiSafetyThresholdSchema = z.enum([
+  'OFF',
+  'BLOCK_NONE',
+  'BLOCK_ONLY_HIGH',
+  'BLOCK_MEDIUM_AND_ABOVE',
+  'BLOCK_LOW_AND_ABOVE',
+]);
+
+export type GeminiSafetyThreshold = z.infer<typeof geminiSafetyThresholdSchema>;
+
 const optionalInt = (min: number) =>
   z.preprocess(
     (v) => (v === '' || v === undefined ? undefined : v),
@@ -20,6 +30,10 @@ const baseEnvSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().min(1).default('gemini-3-flash-preview'),
   GEMINI_FALLBACK_MODELS: z.string().default('gemini-3.1-flash-lite,gemini-flash-latest'),
+  GEMINI_SAFETY_THRESHOLD: z.preprocess(
+    (v) => (v === '' || v === undefined ? undefined : v),
+    geminiSafetyThresholdSchema.default('OFF')
+  ),
 
   DATABASE_URL: z.string().min(1).default('file:./data/agung-twin.db'),
 

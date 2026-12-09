@@ -1,6 +1,6 @@
 import { downloadMediaMessage, type WAMessage, type WASocket } from '@whiskeysockets/baileys';
 import type { Logger } from 'pino';
-import type { MediaAttachment } from '../types.js';
+import type { MediaAttachment, ViewOnceMediaKind } from '../types.js';
 
 export const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_QUOTED_PREVIEW_CHARS = 240;
@@ -14,24 +14,84 @@ export interface ExtractedQuotedMessage {
 export interface ExtractedWhatsAppContent {
   text: string;
   media?: MediaAttachment;
-  mediaType?: 'image' | 'audio' | 'sticker';
+  mediaType?: 'image' | 'audio' | 'sticker' | 'video';
+  viewOnceMedia?: ViewOnceMediaKind;
   quoted?: ExtractedQuotedMessage;
 }
 
 type RawMessageContent = NonNullable<WAMessage['message']>;
 
-function unwrapMessageContent(raw?: WAMessage['message'] | null): RawMessageContent | undefined {
+interface UnwrappedMessageMeta {
+  content?: RawMessageContent;
+  isViewOnceWrapper: boolean;
+}
+
+function unwrapMessageWithMeta(raw?: WAMessage['message'] | null): UnwrappedMessageMeta {
   let current = raw ?? undefined;
-  for (let depth = 0; depth < 3 && current; depth += 1) {
+  let isViewOnceWrapper = false;
+
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (
+      current.viewOnceMessage ||
+      current.viewOnceMessageV2 ||
+      current.viewOnceMessageV2Extension
+    ) {
+      isViewOnceWrapper = true;
+    }
+
     const next =
       current.ephemeralMessage?.message ??
       current.viewOnceMessage?.message ??
       current.viewOnceMessageV2?.message ??
+      current.viewOnceMessageV2Extension?.message ??
       undefined;
     if (!next) break;
     current = next;
   }
-  return current;
+
+  return { content: current, isViewOnceWrapper };
+}
+
+function unwrapMessageContent(raw?: WAMessage['message'] | null): RawMessageContent | undefined {
+  return unwrapMessageWithMeta(raw).content;
+}
+
+/**
+ * Formats a human-readable Indonesian label for a detected View Once media kind.
+ */
+export function formatViewOnceLabel(kind: ViewOnceMediaKind): string {
+  switch (kind) {
+    case 'image':
+      return 'foto sekali lihat';
+    case 'video':
+      return 'video sekali lihat';
+    case 'audio':
+      return 'voice note sekali lihat';
+    case 'unknown':
+      return 'media sekali lihat';
+  }
+}
+
+/**
+ * Detects whether a WhatsApp message (or wrapped/quoted message) is View Once ("sekali lihat") media.
+ */
+export function detectViewOnceMedia(raw?: WAMessage['message'] | null): ViewOnceMediaKind | undefined {
+  const { content, isViewOnceWrapper } = unwrapMessageWithMeta(raw);
+  if (!content) return undefined;
+
+  if (content.imageMessage && (isViewOnceWrapper || Boolean(content.imageMessage.viewOnce))) {
+    return 'image';
+  }
+  if (content.videoMessage && (isViewOnceWrapper || Boolean(content.videoMessage.viewOnce))) {
+    return 'video';
+  }
+  if (content.audioMessage && (isViewOnceWrapper || Boolean(content.audioMessage.viewOnce))) {
+    return 'audio';
+  }
+  if (isViewOnceWrapper) {
+    return 'unknown';
+  }
+  return undefined;
 }
 
 function extractReadableText(content?: RawMessageContent | null): string {
@@ -46,6 +106,13 @@ function extractReadableText(content?: RawMessageContent | null): string {
     m.documentMessage?.caption ??
     ''
   ).trim();
+
+  const viewOnceKind = detectViewOnceMedia(content);
+  if (viewOnceKind) {
+    const label = `[${formatViewOnceLabel(viewOnceKind)}]`;
+    return text ? `${label} ${text}` : label;
+  }
+
   if (text) return text;
 
   if (m.imageMessage) return '[foto]';
@@ -115,6 +182,17 @@ export async function extractWhatsAppContent(
 
   if (!m) {
     return { text, quoted };
+  }
+
+  const viewOnceMedia = detectViewOnceMedia(msg.message);
+  if (viewOnceMedia) {
+    const label = formatViewOnceLabel(viewOnceMedia);
+    return {
+      text: text ? `[mengirim ${label}] ${text}` : `[mengirim ${label}]`,
+      mediaType: viewOnceMedia === 'unknown' ? undefined : viewOnceMedia,
+      viewOnceMedia,
+      quoted,
+    };
   }
 
   if (m.stickerMessage) {

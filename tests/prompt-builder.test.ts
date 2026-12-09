@@ -260,4 +260,33 @@ describe('buildReplyPrompt', () => {
     expect(systemInstruction).toContain('Aturan mode bahasa (auto)');
     expect(systemInstruction).toContain('Aturan tingkat kedekatan (normal)');
   });
+
+  it('enforces two-tier closeness openness: open/relaxed for close vs concise/guarded for normal and distant', () => {
+    const closePrompt = buildReplyPrompt({
+      ...baseInput,
+      contact: {
+        ...baseInput.contact,
+        closeness: 'close',
+      },
+    }).systemInstruction;
+
+    expect(closePrompt).toContain('lebih terbuka');
+    expect(closePrompt).toContain('bebas menanggapi');
+    expect(closePrompt).toContain('dewasa');
+    expect(closePrompt).toContain('kasar/vulgar ringan');
+
+    for (const closeness of ['normal', 'distant'] as const) {
+      const guardedPrompt = buildReplyPrompt({
+        ...baseInput,
+        contact: {
+          ...baseInput.contact,
+          closeness,
+        },
+      }).systemInstruction;
+
+      expect(guardedPrompt).toContain('jawab seperlunya saja, singkat');
+      expect(guardedPrompt).toContain('jaga jarak');
+      expect(guardedPrompt).toContain('terlalu terbuka');
+    }
+  });
 });

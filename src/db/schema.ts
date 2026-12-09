@@ -26,7 +26,7 @@ export const messages = sqliteTable('messages', {
     .references(() => contacts.id, { onDelete: 'cascade' }),
   role: text('role', { enum: ['user', 'assistant', 'owner_manual'] }).notNull(),
   content: text('content').notNull(),
-  mediaType: text('media_type', { enum: ['image', 'audio', 'sticker'] }),
+  mediaType: text('media_type', { enum: ['image', 'audio', 'sticker', 'video'] }),
   externalMessageId: text('external_message_id'),
   createdAt: integer('created_at').notNull(),
 });

@@ -1,16 +1,22 @@
+import { HarmBlockThreshold, HarmCategory } from '@google/genai';
 import pino from 'pino';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { replyDecisionSchema, type ReplyGenerationInput } from '../src/ai/types.js';
+import { loadEnv } from '../src/config/env.js';
 
 const mockGenerateContent = vi.fn();
 
-vi.mock('@google/genai', () => ({
-  GoogleGenAI: class {
-    models = {
-      generateContent: mockGenerateContent,
-    };
-  },
-}));
+vi.mock('@google/genai', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@google/genai')>();
+  return {
+    ...actual,
+    GoogleGenAI: class {
+      models = {
+        generateContent: mockGenerateContent,
+      };
+    },
+  };
+});
 
 const { GeminiProvider } = await import('../src/ai/gemini-provider.js');
 
@@ -45,8 +51,18 @@ const sampleInput: ReplyGenerationInput = {
 };
 
 describe('GeminiProvider', () => {
+  const originalSafetyEnv = process.env.GEMINI_SAFETY_THRESHOLD;
+
   beforeEach(() => {
     mockGenerateContent.mockReset();
+  });
+
+  afterEach(() => {
+    if (originalSafetyEnv === undefined) {
+      delete process.env.GEMINI_SAFETY_THRESHOLD;
+    } else {
+      process.env.GEMINI_SAFETY_THRESHOLD = originalSafetyEnv;
+    }
   });
 
   it('retries primary model once on 503 and succeeds without calling fallback', async () => {
@@ -237,5 +253,140 @@ describe('GeminiProvider', () => {
       escalationReason: 'Model tidak menghasilkan teks balasan.',
       newMemories: [],
     });
+  });
+
+  it('passes loosened safetySettings (OFF by default) across all 4 harm categories', async () => {
+    mockGenerateContent.mockResolvedValueOnce({
+      text: JSON.stringify({
+        action: 'reply',
+        bubbles: ['wkwk santai'],
+        newMemories: [],
+      }),
+    });
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    await provider.generateReply(sampleInput);
+
+    expect(mockGenerateContent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          safetySettings: [
+            { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.OFF },
+            { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.OFF },
+            {
+              category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+              threshold: HarmBlockThreshold.OFF,
+            },
+            {
+              category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+              threshold: HarmBlockThreshold.OFF,
+            },
+          ],
+        }),
+      })
+    );
+  });
+
+  it('respects custom safetyThreshold option such as BLOCK_NONE', async () => {
+    mockGenerateContent.mockResolvedValueOnce({
+      text: JSON.stringify({
+        action: 'reply',
+        bubbles: ['aman'],
+        newMemories: [],
+      }),
+    });
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      safetyThreshold: HarmBlockThreshold.BLOCK_NONE,
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    await provider.generateReply(sampleInput);
+
+    expect(mockGenerateContent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          safetySettings: [
+            {
+              category: HarmCategory.HARM_CATEGORY_HARASSMENT,
+              threshold: HarmBlockThreshold.BLOCK_NONE,
+            },
+            {
+              category: HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+              threshold: HarmBlockThreshold.BLOCK_NONE,
+            },
+            {
+              category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+              threshold: HarmBlockThreshold.BLOCK_NONE,
+            },
+            {
+              category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+              threshold: HarmBlockThreshold.BLOCK_NONE,
+            },
+          ],
+        }),
+      })
+    );
+  });
+
+  it('escalates safely without retrying fallback when Gemini blocks promptFeedback or finishReason', async () => {
+    mockGenerateContent.mockResolvedValueOnce({
+      promptFeedback: { blockReason: 'SAFETY' },
+      text: undefined,
+    });
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      fallbackModels: ['gemini-3.1-flash-lite'],
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    const promptBlocked = await provider.generateReply(sampleInput);
+    expect(promptBlocked).toEqual({
+      action: 'escalate',
+      bubbles: [],
+      escalationReason: 'Konten diblokir oleh filter keamanan AI, butuh dicek pemilik akun.',
+      newMemories: [],
+    });
+    expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+
+    mockGenerateContent.mockResolvedValueOnce({
+      candidates: [{ finishReason: 'SAFETY' }],
+      text: undefined,
+    });
+
+    const candidateBlocked = await provider.generateReply(sampleInput);
+    expect(candidateBlocked).toEqual({
+      action: 'escalate',
+      bubbles: [],
+      escalationReason: 'Konten diblokir oleh filter keamanan AI, butuh dicek pemilik akun.',
+      newMemories: [],
+    });
+    expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+  });
+
+  it('parses GEMINI_SAFETY_THRESHOLD from env with OFF default and rejects invalid values', () => {
+    delete process.env.GEMINI_SAFETY_THRESHOLD;
+    expect(loadEnv({ requireAiKey: false }).GEMINI_SAFETY_THRESHOLD).toBe('OFF');
+
+    process.env.GEMINI_SAFETY_THRESHOLD = '';
+    expect(loadEnv({ requireAiKey: false }).GEMINI_SAFETY_THRESHOLD).toBe('OFF');
+
+    process.env.GEMINI_SAFETY_THRESHOLD = 'BLOCK_NONE';
+    expect(loadEnv({ requireAiKey: false }).GEMINI_SAFETY_THRESHOLD).toBe('BLOCK_NONE');
+
+    process.env.GEMINI_SAFETY_THRESHOLD = 'INVALID_THRESHOLD';
+    expect(() => loadEnv({ requireAiKey: false })).toThrow();
   });
 });

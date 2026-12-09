@@ -25,7 +25,7 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-`docker-compose.yml` mounts `./data:/app/data` and `./config:/app/config`, preserving your WhatsApp auth session, SQLite database, persona, and contacts across container rebuilds.
+`docker-compose.yml` mounts `./data:/app/data` and `./config:/app/config:ro` (read-only), runs as non-root `USER node` with `cap_drop: [ALL]` and `no-new-privileges:true`, and preserves your WhatsApp auth session, SQLite database, persona, and contacts across container rebuilds.
 
 ---
 
@@ -57,7 +57,8 @@ Whenever you reply manually from your phone to a whitelisted contact:
 - **Never commit local config or data**: `.env`, `config/contacts.json`, `config/persona.md`, `data/`, and `*.db*` are excluded by `.gitignore` and `.dockerignore`.
 - **Protect `data/auth/`**: Anyone with those credential files controls your linked WhatsApp session.
 - **Test with a secondary number first**: Link a spare WhatsApp number while tuning `persona.md` and timing before connecting your primary number.
-- **Keep `enabled: false` for contacts you aren't ready to automate**: Only whitelisted, enabled contacts are ever processed; group chats (`@g.us`) and status broadcasts (`status@broadcast`) are always ignored.
+- **Keep `enabled: false` for contacts you aren't ready to automate**: Only whitelisted, enabled contacts are ever processed; group chats (`@g.us`) and status broadcasts (`status@broadcast`) are dropped before JID resolution or media download.
+- **Log redaction & bounded media**: Pino automatically redacts sensitive fields (`apiKey`, `GEMINI_API_KEY`, `headers.authorization`, `text`, `chatId`, `ownJids`). Incoming media enforces a `10 MB` streaming limit, and **View Once ("sekali lihat")** media is escalated to Note-to-Self without downloading or guessing content.
 
 ---
 
@@ -70,3 +71,5 @@ Whenever you reply manually from your phone to a whitelisted contact:
 | **`503 UNAVAILABLE` / `429 RESOURCE_EXHAUSTED`** | Temporary high demand or free-tier RPM/RPD limit. `GeminiProvider` automatically retries transient errors (2x) and falls back through `GEMINI_FALLBACK_MODELS` (e.g., `gemini-3.1-flash-lite`). |
 | **`WhatsApp logged out` in logs** | Stop the bot, delete `data/auth/`, restart `pnpm dev`, and scan the fresh QR code. |
 | **Bot replies to Note-to-Self or doesn't respond to `!status`** | Make sure the bot number and the target `externalId` are **different** phone numbers. Commands starting with `!` only execute in Note-to-Self. |
+| **View Once ("sekali lihat") media is escalated instead of auto-replied** | Linked devices often receive `<unavailable type="view_once*"/>` stanzas without an encrypted media payload. `WhatsAppAdapter` detects both wrapped View Once payloads and Linked Device unavailable stanzas, then alerts Note-to-Self so you can open them directly on your phone. |
+| **Gemini safety block escalations** | `GEMINI_SAFETY_THRESHOLD` defaults to `OFF` for casual banter tolerance, but hard Google policy blocks (`SAFETY` / `PROHIBITED_CONTENT`) safely fall back to `action: "escalate"` so nothing unexpected is sent. |

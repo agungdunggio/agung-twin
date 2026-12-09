@@ -17,13 +17,17 @@ import { replyDecisionSchema, type AIProvider, type ReplyGenerationInput } from 
 
 const mockGenerateContent = vi.fn();
 
-vi.mock('@google/genai', () => ({
-  GoogleGenAI: class {
-    models = {
-      generateContent: mockGenerateContent,
-    };
-  },
-}));
+vi.mock('@google/genai', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@google/genai')>();
+  return {
+    ...actual,
+    GoogleGenAI: class {
+      models = {
+        generateContent: mockGenerateContent,
+      };
+    },
+  };
+});
 
 const { GeminiProvider } = await import('../src/ai/gemini-provider.js');
 

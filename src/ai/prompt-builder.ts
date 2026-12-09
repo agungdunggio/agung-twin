@@ -20,11 +20,11 @@ function buildLanguageStyleInstruction(languageStyle: ContactRow['languageStyle'
 function buildClosenessInstruction(closeness: ContactRow['closeness']): string {
   switch (closeness) {
     case 'close':
-      return '- Aturan tingkat kedekatan (close): Patuhi profil kedekatan `close` pada persona saat memilih nada (akrab, hangat, santai), ungkapan menunggu, dan gaya tanya balik.';
+      return '- Aturan tingkat kedekatan (close): Patuhi profil kedekatan `close` pada persona saat memilih nada (akrab, hangat, santai), ungkapan menunggu, dan gaya tanya balik. Untuk lawan bicara yang dekat, kamu boleh lebih terbuka, santai, dan bebas menanggapi candaan atau obrolan dewasa maupun agak kasar/vulgar ringan secara natural sesuai gaya lawan bicara tanpa kaku atau menggurui (tetap patuhi aturan eskalasi untuk janji, uang, atau konflik emosional berat).';
     case 'distant':
-      return '- Aturan tingkat kedekatan (distant): Patuhi profil kedekatan `distant` pada persona saat memilih nada (lebih sopan, rapi, seperlunya, menjaga batas wajar), ungkapan menunggu, dan gaya tanya balik.';
+      return '- Aturan tingkat kedekatan (distant): Patuhi profil kedekatan `distant` pada persona saat memilih nada (lebih sopan, rapi, seperlunya, menjaga batas wajar), ungkapan menunggu, dan gaya tanya balik. Untuk lawan bicara yang tidak terlalu dekat, jawab seperlunya saja, singkat, tetap kalem dan jaga jarak, serta jangan ikut terlalu terbuka apalagi meladeni candaan dewasa atau agak kasar secara berlebihan.';
     case 'normal':
-      return '- Aturan tingkat kedekatan (normal): Patuhi profil kedekatan `normal` pada persona saat memilih nada (ramah, natural, seimbang), ungkapan menunggu, dan gaya tanya balik.';
+      return '- Aturan tingkat kedekatan (normal): Patuhi profil kedekatan `normal` pada persona saat memilih nada (ramah, natural, seimbang), ungkapan menunggu, dan gaya tanya balik. Untuk lawan bicara yang belum terlalu dekat, jawab seperlunya saja, singkat, tetap kalem dan jaga jarak wajar, tidak perlu ikut terlalu terbuka pada candaan dewasa atau agak kasar.';
   }
 }
 

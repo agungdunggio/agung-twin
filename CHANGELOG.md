@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+### Added
+- Configurable `GEMINI_SAFETY_THRESHOLD` environment variable (default `OFF`) applying Gemini `safetySettings` across core harm categories while preserving fail-safe escalation when Gemini still blocks content (#32, #33).
+- Two-tier `closeness` openness guidance in `PromptBuilder` and `config/persona.example.md` (`close` more open/relaxed vs `normal`/`distant` brief and necessary-only) (#32, #33).
+- Automatic WhatsApp View Once ("sekali lihat") media detection (`viewOnceMessage`, `viewOnceMessageV2`, `viewOnceMessageV2Extension`, `ptvMessage`, inner `viewOnce` flags) and Note-to-Self escalation without downloading or hallucinating replies (#32, #33).
+
+### Fixed
+- Detect Linked Device unavailable View Once payloads (`msg.key.isViewOnce` with `msg.message === undefined` and raw `CB:message` `<unavailable type="*view_once*"/>` stanzas without `<enc>`/`<plaintext>`) with bounded FIFO deduplication so live View Once messages reliably trigger a single escalation alert (#34, #35).
+
+### Documentation
+- Synced `README.md`, `README.id.md`, `docs/configuration.md`, `docs/operations.md`, and `docs/architecture.md` with View Once escalation, `GEMINI_SAFETY_THRESHOLD`, two-tier `closeness` openness, `languageStyle`, `!mode`, security hardening, and updated SQLite ERD.
+
 ## [0.2.2] - 2026-12-08
 
 ### Security

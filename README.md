@@ -28,11 +28,11 @@ Designed to reply to whitelisted contacts with human-like timing and your real t
 ## Key Features
 
 - **Smart Multi-Bubble Debounce + Presence Tracking**: Buffers consecutive incoming bubbles (`12s` default) and extends the timer automatically while the contact is `composing` or `recording` (capped at `60s`).
-- **Human-like Delivery (`10–30s`)**: Picks a randomized response window, marks messages as read, shows proportional `typing` indicators, and splits replies into `1–3` short natural bubbles.
+- **Human-like Delivery & Modes**: Picks a randomized response window (`fast`, `normal`, or `slow` via `!mode`), marks messages as read, shows proportional typing indicators, defaults to concise single-bubble replies with multi-context quoted replies (`replyTo`), and supports post-pause smart catch-up.
 - **Baileys v7 LID ↔ PN Resolution**: Seamlessly maps WhatsApp multi-device `@lid` JIDs to canonical `@s.whatsapp.net` contacts.
-- **Persona + Chat Export Importer (`.txt`)**: Learns phrasing, bubble length, lowercase ratio, and slang from Android/iOS WhatsApp `.txt` exports combined with `config/persona.md`.
-- **Multimodal + Safe Escalation**: Understands photos and voice notes (`≤ 10 MB`). Escalates schedules, money/transactions, emotional conflicts, unknown personal facts, bot suspicion, and incoming calls to WhatsApp *Note-to-Self*.
-- **Auto-Pause & Remote Commands**: Replying manually from your phone immediately cancels queued bot replies and pauses that contact. Control everything remotely via `!status`, `!pause`, `!resume`, and `!help`.
+- **Persona, Dialect & Closeness Profiles**: Combines `config/persona.md` and WhatsApp `.txt` chat exports with per-contact `languageStyle` (`local` / `general` / `auto`) and two-tier `closeness` (`close` more open/relaxed vs. `normal`/`distant` brief and necessary-only).
+- **Multimodal, View Once & Safe Escalation**: Understands photos and voice notes (`≤ 10 MB`), detects **View Once ("sekali lihat")** media (including Linked Device unavailable stanzas) to escalate to *Note-to-Self* without hallucinating replies, and applies configurable `GEMINI_SAFETY_THRESHOLD` (`OFF` default) with fail-safe escalation on hard blocks, schedules, money, conflicts, unknown facts, bot suspicion, and incoming calls.
+- **Auto-Pause & Remote Commands**: Replying manually from your phone immediately cancels queued bot replies and pauses that contact. Control everything remotely via `!status`, `!mode`, `!pause`, `!resume`, and `!help`.
 - **Resilient AI Pipeline**: Built-in retry on transient `429`/`503`/`5xx` errors with automatic model fallback (`gemini-3-flash-preview` → `gemini-3.1-flash-lite` → `gemini-flash-latest`).
 
 ---

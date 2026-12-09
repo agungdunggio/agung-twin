@@ -1,3 +1,5 @@
+export type ViewOnceMediaKind = 'image' | 'video' | 'audio' | 'unknown';
+
 export interface MediaAttachment {
   kind: 'image' | 'audio';
   mimeType: string;
@@ -22,7 +24,8 @@ export interface IncomingMessage {
   senderName?: string;
   text: string;
   media?: MediaAttachment;
-  mediaType?: 'image' | 'audio' | 'sticker';
+  mediaType?: 'image' | 'audio' | 'sticker' | 'video';
+  viewOnceMedia?: ViewOnceMediaKind;
   quoted?: QuotedMessageContext;
   timestamp: number;
   isGroup: boolean;

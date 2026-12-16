@@ -37,12 +37,20 @@ const rawReplyDecisionSchema = z.object({
     ),
 });
 
+export interface AIProviderFailure {
+  kind: 'quota_exhausted' | 'all_models_failed';
+  modelsTried: string[];
+  statusCode?: number;
+  summary: string;
+}
+
 export interface ReplyDecision {
   action: 'reply' | 'ignore' | 'escalate' | 'reply_and_escalate';
   bubbles: string[];
   replyTo?: Array<number | null>;
   escalationReason: string | undefined;
   newMemories: string[];
+  providerFailure?: AIProviderFailure;
 }
 
 export const replyDecisionSchema = rawReplyDecisionSchema.transform((val): ReplyDecision => {

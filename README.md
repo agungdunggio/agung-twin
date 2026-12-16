@@ -31,9 +31,9 @@ Designed to reply to whitelisted contacts with human-like timing and your real t
 - **Human-like Delivery & Modes**: Picks a randomized response window (`fast`, `normal`, or `slow` via `!mode`), marks messages as read, shows proportional typing indicators, defaults to concise single-bubble replies with multi-context quoted replies (`replyTo`), and supports post-pause smart catch-up.
 - **Baileys v7 LID ↔ PN Resolution**: Seamlessly maps WhatsApp multi-device `@lid` JIDs to canonical `@s.whatsapp.net` contacts.
 - **Persona, Dialect & Closeness Profiles**: Combines `config/persona.md` and WhatsApp `.txt` chat exports with per-contact `languageStyle` (`local` / `general` / `auto`) and two-tier `closeness` (`close` more open/relaxed vs. `normal`/`distant` brief and necessary-only).
-- **Multimodal, View Once & Safe Escalation**: Understands photos and voice notes (`≤ 10 MB`), detects **View Once ("sekali lihat")** media (including Linked Device unavailable stanzas) to escalate to *Note-to-Self* without hallucinating replies, and applies configurable `GEMINI_SAFETY_THRESHOLD` (`OFF` default) with fail-safe escalation on hard blocks, schedules, money, conflicts, unknown facts, bot suspicion, and incoming calls.
-- **Auto-Pause & Remote Commands**: Replying manually from your phone immediately cancels queued bot replies and pauses that contact. Control everything remotely via `!status`, `!mode`, `!pause`, `!resume`, and `!help`.
-- **Resilient AI Pipeline**: Built-in retry on transient `429`/`503`/`5xx` errors with automatic model fallback (`gemini-3-flash-preview` → `gemini-3.1-flash-lite` → `gemini-flash-latest`).
+- **Multimodal, View Once & Safe Escalation**: Understands photos and voice notes (`≤ 10 MB`), detects **View Once ("sekali lihat")** media (including Linked Device unavailable stanzas) to escalate without hallucinating replies, applies configurable `GEMINI_SAFETY_THRESHOLD` (`OFF` default) with fail-safe escalation, and fans out owner alerts to **WhatsApp *Note-to-Self*** and optional **Telegram Bot** push notifications.
+- **Auto-Pause & Remote Commands**: Replying manually from your phone immediately cancels queued bot replies and pauses that contact. Control everything remotely via `!status`, `!mode`, `!profile`, `!pause`, `!resume`, and `!help`.
+- **Resilient AI Pipeline**: Built-in retry on transient `429`/`503`/`5xx` errors with automatic model fallback (`gemini-3-flash-preview` → `gemini-3.1-flash-lite` → `gemini-flash-latest`) and a 60-minute cooldown owner alert if all models/quotas fail.
 
 ---
 

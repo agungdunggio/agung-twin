@@ -251,4 +251,40 @@ describe('BotRepository', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('updates languageStyle and closeness selectively via updateContactProfile', async () => {
+    await repo.upsertContact(
+      {
+        id: 'target-upd',
+        channel: 'whatsapp',
+        externalId: '628555@s.whatsapp.net',
+        displayName: 'Lina',
+        relationship: 'teman',
+        styleNotes: 'santai',
+        languageStyle: 'auto',
+        closeness: 'normal',
+        enabled: true,
+      },
+      1000
+    );
+
+    const afterCloseness = await repo.updateContactProfile('target-upd', { closeness: 'close' }, 2000);
+    expect(afterCloseness).toMatchObject({
+      id: 'target-upd',
+      closeness: 'close',
+      languageStyle: 'auto',
+      updatedAt: 2000,
+    });
+
+    const afterStyle = await repo.updateContactProfile('target-upd', { languageStyle: 'local' }, 3000);
+    expect(afterStyle).toMatchObject({
+      id: 'target-upd',
+      closeness: 'close',
+      languageStyle: 'local',
+      updatedAt: 3000,
+    });
+
+    const missing = await repo.updateContactProfile('unknown-id', { closeness: 'distant' }, 4000);
+    expect(missing).toBeUndefined();
+  });
 });

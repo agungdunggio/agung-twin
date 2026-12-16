@@ -37,12 +37,19 @@ Send commands in WhatsApp **Message Yourself / Note-to-Self** (chatting with you
 | :--- | :--- |
 | `!status` | Show global status (`AKTIF` / `PAUSED`), active response mode, and per-contact pause timers |
 | `!mode [fast\|normal\|slow]` | Check or switch live response speed mode (`fast`, `normal`, `slow`) |
+| `!profile` / `!profile <nama/id>` | List all contacts' `languageStyle` & `closeness` or inspect one contact |
+| `!profile <nama/id> closeness <close\|normal\|distant>` | Update a contact's `closeness` live in SQLite (effective immediately without restart) |
+| `!profile <nama/id> style <local\|general\|auto>` | Update a contact's `languageStyle` live in SQLite (effective immediately without restart) |
 | `!pause` | Pause all auto-replies globally |
 | `!pause 60` | Pause all contacts for 60 minutes |
 | `!pause target-1 30` | Pause a specific contact (by `id`, `displayName`, or `externalId`) for 30 minutes |
 | `!resume` | Resume all contacts and clear global pause |
 | `!resume target-1` | Resume a specific contact |
 | `!help` | Display command reference |
+
+### Owner Alert Routing (Telegram + Note-to-Self)
+- If `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are configured, escalation alerts (incoming calls, View Once media, AI `escalate` / `reply_and_escalate`, and AI quota/all-fallback-failed alerts with a 60-minute cooldown) are sent to **both** Telegram and WhatsApp Note-to-Self.
+- Note-to-Self command replies (`!status`, `!mode`, `!profile`, `!pause`, `!resume`, `!help`) always stay in WhatsApp Note-to-Self only.
 
 ### Automatic Manual Takeover
 Whenever you reply manually from your phone to a whitelisted contact:
@@ -58,7 +65,7 @@ Whenever you reply manually from your phone to a whitelisted contact:
 - **Protect `data/auth/`**: Anyone with those credential files controls your linked WhatsApp session.
 - **Test with a secondary number first**: Link a spare WhatsApp number while tuning `persona.md` and timing before connecting your primary number.
 - **Keep `enabled: false` for contacts you aren't ready to automate**: Only whitelisted, enabled contacts are ever processed; group chats (`@g.us`) and status broadcasts (`status@broadcast`) are dropped before JID resolution or media download.
-- **Log redaction & bounded media**: Pino automatically redacts sensitive fields (`apiKey`, `GEMINI_API_KEY`, `headers.authorization`, `text`, `chatId`, `ownJids`). Incoming media enforces a `10 MB` streaming limit, and **View Once ("sekali lihat")** media is escalated to Note-to-Self without downloading or guessing content.
+- **Log redaction & bounded media**: Pino automatically redacts sensitive fields (`apiKey`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `botToken`, `TELEGRAM_CHAT_ID`, `headers.authorization`, `text`, `chatId`, `ownJids`). Incoming media enforces a `10 MB` streaming limit, and **View Once ("sekali lihat")** media is escalated to Note-to-Self without downloading or guessing content.
 
 ---
 
@@ -68,7 +75,7 @@ Whenever you reply manually from your phone to a whitelisted contact:
 | :--- | :--- |
 | **Incoming messages from a whitelisted contact are ignored** | In Baileys v7, 1-on-1 chats may arrive with an `@lid` JID. `src/channels/whatsapp/jid.ts` resolves `@lid` via `remoteJidAlt` and `signalRepository.lidMapping.getPNForLID`. Ensure `externalId` in `config/contacts.json` uses the contact's full international number (`628xxxx@s.whatsapp.net`) and restart after editing `contacts.json`. |
 | **`404 models/... is not found for API version v1`** | Preview/lite Gemini models require `v1beta`. `GeminiProvider` explicitly sets `apiVersion: 'v1beta'`. |
-| **`503 UNAVAILABLE` / `429 RESOURCE_EXHAUSTED`** | Temporary high demand or free-tier RPM/RPD limit. `GeminiProvider` automatically retries transient errors (2x) and falls back through `GEMINI_FALLBACK_MODELS` (e.g., `gemini-3.1-flash-lite`). |
+| **`503 UNAVAILABLE` / `429 RESOURCE_EXHAUSTED`** | Temporary high demand or free-tier RPM/RPD limit. `GeminiProvider` automatically retries transient errors (2x) and falls back through `GEMINI_FALLBACK_MODELS` (e.g., `gemini-3.1-flash-lite`). If all primary + fallback models fail, the bot escalates safely and sends a concise owner alert (with a 60-minute cooldown) to Telegram + Note-to-Self. |
 | **`WhatsApp logged out` in logs** | Stop the bot, delete `data/auth/`, restart `pnpm dev`, and scan the fresh QR code. |
 | **Bot replies to Note-to-Self or doesn't respond to `!status`** | Make sure the bot number and the target `externalId` are **different** phone numbers. Commands starting with `!` only execute in Note-to-Self. |
 | **View Once ("sekali lihat") media is escalated instead of auto-replied** | Linked devices often receive `<unavailable type="view_once*"/>` stanzas without an encrypted media payload. `WhatsAppAdapter` detects both wrapped View Once payloads and Linked Device unavailable stanzas, then alerts Note-to-Self so you can open them directly on your phone. |

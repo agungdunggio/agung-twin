@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Added
+- Optional Telegram Bot push notification notifier (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`) via built-in Node `fetch()`, fanning out escalation alerts (schedules/money, View Once media, incoming calls, and AI outages) in parallel with WhatsApp Note-to-Self while redacting bot tokens in logs (#37, #38).
+- Live per-contact `!profile <nama/id> [closeness|style <nilai>]` Note-to-Self command to inspect or update `languageStyle` and `closeness` in SQLite without restarting (#37, #38).
+- AI quota / all-fallback-failed owner alert with a 60-minute cooldown so persistent Gemini outages notify the owner without spamming (#37, #38).
+
+### Changed
+- Updated dependencies: `@whiskeysockets/baileys` `7.0.1` → `7.2.1` (#41), `@google/genai` `3.7.0` → `3.9.0` (#40), and `@types/node` `26.6.11` → `26.6.12` (#39).
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

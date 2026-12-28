@@ -14,3 +14,15 @@ docs-dev/
 *.db-shm
 *.log
 .DS_Store
+
+# AI tool state & generated output
+.omc/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.superpowers/
+.codebase-memory/
+.impeccable/
+.stitch/
+docs/superpowers/

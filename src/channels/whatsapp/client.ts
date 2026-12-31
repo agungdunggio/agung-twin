@@ -21,6 +21,7 @@ import type {
 } from '../types.js';
 import { isLidJid, resolveCanonicalJid, setBoundedCacheEntry, stripDeviceSuffix } from './jid.js';
 import {
+  extractRevokedMessageId,
   extractSelfMessageContent,
   extractWhatsAppContent,
   parseViewOnceMediaHint,
@@ -427,6 +428,18 @@ export class WhatsAppAdapter implements ChannelAdapter {
     }
 
     if (this.watchJidSet.size > 0 && !this.isWatchedJid(chatId, cleanRawJid)) return;
+
+    const revokedMessageId = extractRevokedMessageId(msg);
+    if (revokedMessageId) {
+      this.incomingRawMessages.delete(revokedMessageId);
+      this.incomingJidByMessageId.delete(revokedMessageId);
+      await this.handlers.onMessageRevoked?.({
+        channel: this.name,
+        chatId,
+        revokedMessageId,
+      });
+      return;
+    }
 
     const isKeyViewOnce =
       Boolean((msg.key as { isViewOnce?: boolean }).isViewOnce) || Boolean(viewOnceHint);

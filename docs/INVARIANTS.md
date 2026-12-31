@@ -28,6 +28,7 @@ Every change to message routing, takeover/pause logic, batching, media handling,
   - `MAX_BATCH_MEDIA_COUNT = 5`
   - `MAX_BATCH_MEDIA_BYTES = 20 * 1024 * 1024` (20 MB)
 - Single media downloads enforce declared `fileLength` checks and streaming byte-limit aborts against `MAX_MEDIA_BYTES = 10 * 1024 * 1024` (10 MB) in `src/channels/whatsapp/media.ts`.
+- When an allowlisted contact revokes a message (`protocolMessage` type `REVOKE`), `WhatsAppAdapter` clears raw/JID caches and `BotOrchestrator.handleMessageRevoked` removes that message from `MessageDebouncer`, paused catch-up queues, `queuedBatchesByChat`, `latestIncomingMessageIdByChat`, and SQLite (`role = 'user'`). If a buffer becomes empty, its timer is cancelled so no empty batch fires.
 
 ### I4 — View Once & Sensitive Escalation Fail-Safe
 - View Once ("sekali lihat") media — including `viewOnceMessage`, `viewOnceMessageV2`, `viewOnceMessageV2Extension`, `ptvMessage`, inner `viewOnce` flags, and Linked Device unavailable payloads (`<unavailable type="*view_once*"/>` / `msg.key.isViewOnce` with missing `msg.message`) — triggers an owner escalation alert without downloading media or sending an auto-reply.
@@ -67,7 +68,7 @@ Every change to message routing, takeover/pause logic, batching, media handling,
 | --- | --- | --- | --- |
 | I1 (Allowlist & Non-DM) | `src/channels/whatsapp/client.ts`, `src/core/orchestrator.ts` | `tests/whatsapp-security.test.ts`, `tests/contacts-config.test.ts` | Tests only |
 | I2 (Takeover & Pause) | `src/core/orchestrator.ts`, `src/core/control.ts`, `src/core/human-sender.ts`, `src/channels/whatsapp/client.ts` | `tests/orchestrator.test.ts`, `tests/control.test.ts`, `tests/human-sender.test.ts`, `tests/whatsapp-security.test.ts` | `.agents/skills/verify-formal-takeover-pause/` *(TLC blocked when `tla2tools.jar` not installed)* |
-| I3 (Batching & Bounds) | `src/core/orchestrator.ts`, `src/core/debouncer.ts`, `src/channels/whatsapp/media.ts` | `tests/debouncer.test.ts`, `tests/orchestrator.test.ts`, `tests/quoted-reply.test.ts`, `tests/whatsapp-security.test.ts` | Required on changes via `.agents/skills/verify-formal-<property>/` *(not yet created)* |
+| I3 (Batching & Bounds) | `src/core/orchestrator.ts`, `src/core/debouncer.ts`, `src/channels/whatsapp/media.ts`, `src/channels/whatsapp/client.ts` | `tests/debouncer.test.ts`, `tests/orchestrator.test.ts`, `tests/quoted-reply.test.ts`, `tests/whatsapp-security.test.ts` | `.agents/skills/verify-formal-batch-serialization/` *(TLC blocked when `tla2tools.jar` not installed)* |
 | I4 (View Once & Escalation) | `src/channels/whatsapp/client.ts`, `src/channels/whatsapp/media.ts`, `src/core/orchestrator.ts` | `tests/view-once.test.ts`, `tests/orchestrator.test.ts`, `tests/gemini-provider.test.ts`, `tests/telegram-notifier.test.ts` | Tests only |
 | I5 (Bounded Caches & Paths) | `src/channels/whatsapp/client.ts`, `src/channels/whatsapp/jid.ts`, `src/core/orchestrator.ts`, `src/db/repository.ts` | `tests/security-hardening.test.ts`, `tests/whatsapp-security.test.ts`, `tests/whatsapp-jid.test.ts` | Tests only |
 | I6 (Privacy & Redaction) | `src/config/logger.ts`, `src/ai/types.ts`, `src/ai/prompt-builder.ts`, `src/notifications/telegram.ts` | `tests/security-hardening.test.ts`, `tests/telegram-notifier.test.ts`, `tests/prompt-builder.test.ts` | Tests only |

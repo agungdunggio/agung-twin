@@ -109,4 +109,41 @@ describe('MessageDebouncer', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     expect(batches).toHaveLength(0);
   });
+
+  it('removes a single buffered message and cancels timer when buffer becomes empty', async () => {
+    const batches: IncomingMessage[][] = [];
+    const debouncer = new MessageDebouncer({
+      defaultTiming: { debounceMs: 10_000, maxWaitMs: 60_000 },
+      onBatchReady: (_chatId, msgs) => {
+        batches.push(msgs);
+      },
+    });
+
+    debouncer.enqueue(makeMsg('m1', 'salah kirim'));
+    expect(debouncer.removeMessage('628111@s.whatsapp.net', 'unknown')).toBe(false);
+    expect(debouncer.removeMessage('628111@s.whatsapp.net', 'm1')).toBe(true);
+    expect(debouncer.hasPending('628111@s.whatsapp.net')).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(batches).toHaveLength(0);
+  });
+
+  it('removes only the revoked message while flushing remaining buffered messages', async () => {
+    const batches: IncomingMessage[][] = [];
+    const debouncer = new MessageDebouncer({
+      defaultTiming: { debounceMs: 10_000, maxWaitMs: 60_000 },
+      onBatchReady: (_chatId, msgs) => {
+        batches.push(msgs);
+      },
+    });
+
+    debouncer.enqueue(makeMsg('m1', 'typo'));
+    debouncer.enqueue(makeMsg('m2', 'maksudnya halo'));
+    expect(debouncer.removeMessage('628111@s.whatsapp.net', 'm1')).toBe(true);
+    expect(debouncer.hasPending('628111@s.whatsapp.net')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]?.map((m) => m.messageId)).toEqual(['m2']);
+  });
 });

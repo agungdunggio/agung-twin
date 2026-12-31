@@ -1,4 +1,4 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import type { ContactConfig } from '../config/contacts.js';
 import type { AppDatabase } from './index.js';
 import {
@@ -132,6 +132,20 @@ export class BotRepository {
       .limit(limit);
 
     return rows.reverse();
+  }
+
+  async deleteMessageByExternalId(contactId: string, externalMessageId: string): Promise<boolean> {
+    const result = await this.db
+      .delete(messages)
+      .where(
+        and(
+          eq(messages.contactId, contactId),
+          eq(messages.externalMessageId, externalMessageId),
+          eq(messages.role, 'user')
+        )
+      )
+      .returning({ id: messages.id });
+    return result.length > 0;
   }
 
   async addMemories(

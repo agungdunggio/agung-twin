@@ -620,4 +620,40 @@ describe('BotOrchestrator post-pause catch-up', () => {
       mediaType: 'image',
     });
   });
+
+  it('cancels reply and deletes DB row when sole buffered message is revoked', async () => {
+    await handlers.onIncomingMessage?.(makeIncoming('rev-sole', 'pesan typo', CHAT_A));
+    expect(debouncer.hasPending(CHAT_A)).toBe(true);
+
+    await handlers.onMessageRevoked?.({
+      channel: 'whatsapp',
+      chatId: CHAT_A,
+      revokedMessageId: 'rev-sole',
+    });
+    expect(debouncer.hasPending(CHAT_A)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(generateReplyMock).not.toHaveBeenCalled();
+
+    const contact = (await repo.getContactByExternalId(CHAT_A))!;
+    const history = await repo.getRecentMessages(contact.id, 10);
+    expect(history).toHaveLength(0);
+  });
+
+  it('sends only remaining buffered message and removes revoked row from DB', async () => {
+    await handlers.onIncomingMessage?.(makeIncoming('keep-1', 'halo', CHAT_A));
+    await handlers.onIncomingMessage?.(makeIncoming('drop-2', 'salah kirim', CHAT_A));
+
+    await handlers.onMessageRevoked?.({
+      channel: 'whatsapp',
+      chatId: CHAT_A,
+      revokedMessageId: 'drop-2',
+    });
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(generateReplyMock).toHaveBeenCalledTimes(1);
+    const input = generateReplyMock.mock.calls[0]?.[0];
+    expect(input?.currentBatch.map((m) => m.messageId)).toEqual(['keep-1']);
+    expect(input?.recentHistory.map((m) => m.externalMessageId)).toEqual(['keep-1']);
+  });
 });

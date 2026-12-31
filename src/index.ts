@@ -10,6 +10,7 @@ import { HumanReplySender } from './core/human-sender.js';
 import { BotOrchestrator } from './core/orchestrator.js';
 import { createDatabase } from './db/index.js';
 import { BotRepository, syncContactsOnStartup } from './db/repository.js';
+import { TelegramCommandPoller } from './notifications/telegram-commands.js';
 import {
   CompositeOwnerAlertNotifier,
   TelegramAlertNotifier,
@@ -57,14 +58,17 @@ async function main(): Promise<void> {
       notifier: { notify: (text) => channel.sendOwnerAlert(text) },
     },
   ];
+  let telegramNotifier: TelegramAlertNotifier | undefined;
+  let telegramPoller: TelegramCommandPoller | undefined;
   if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+    telegramNotifier = new TelegramAlertNotifier({
+      botToken: env.TELEGRAM_BOT_TOKEN,
+      chatId: env.TELEGRAM_CHAT_ID,
+      logger,
+    });
     alertSinks.push({
       name: 'telegram',
-      notifier: new TelegramAlertNotifier({
-        botToken: env.TELEGRAM_BOT_TOKEN,
-        chatId: env.TELEGRAM_CHAT_ID,
-        logger,
-      }),
+      notifier: telegramNotifier,
     });
     logger.info('Telegram owner alert notifier enabled');
   }
@@ -95,10 +99,24 @@ async function main(): Promise<void> {
   });
 
   orchestrator.register();
+  if (telegramNotifier && env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID && env.TELEGRAM_COMMANDS_ENABLED) {
+    telegramPoller = new TelegramCommandPoller({
+      botToken: env.TELEGRAM_BOT_TOKEN,
+      allowedChatId: env.TELEGRAM_CHAT_ID,
+      logger,
+      onCommand: (cmd) => orchestrator.executeOwnerCommand(cmd),
+      sendReply: (text) => telegramNotifier!.notify(text),
+    });
+    telegramPoller.start();
+    logger.info('Telegram 2-way remote command poller enabled');
+  }
   await channel.start();
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'Shutting down agung-twin...');
+    if (telegramPoller) {
+      await telegramPoller.stop();
+    }
     orchestrator.shutdown();
     await channel.stop();
     dbHandle.close();

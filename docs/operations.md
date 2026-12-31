@@ -50,9 +50,10 @@ Send commands in WhatsApp **Message Yourself / Note-to-Self** (chatting with you
 | `!resume target-1` | Resume a specific contact |
 | `!help` | Display command reference |
 
-### Owner Alert Routing (Telegram + Note-to-Self)
+### Owner Alert Routing & 2-Way Telegram Commands
 - If `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are configured, escalation alerts (incoming calls, View Once media, AI `escalate` / `reply_and_escalate`, and AI quota/all-fallback-failed alerts with a 60-minute cooldown) are sent to **both** Telegram and WhatsApp Note-to-Self.
-- Note-to-Self command replies (`!status`, `!mode`, `!profile`, `!pause`, `!resume`, `!help`) always stay in WhatsApp Note-to-Self only.
+- When `TELEGRAM_COMMANDS_ENABLED=true` (default), remote commands (`!status`, `!mode`, `!profile`, `!memories`, `!remember`, `!forget`, `!pause`, `!resume`, `!help`, and `/` aliases such as `/start`, `/status`) are also accepted from Telegram, strictly restricted to `TELEGRAM_CHAT_ID` (`from.is_bot === false`). Unauthorized messages are dropped (logged only as `{ authorized: false }` without message text or chat IDs).
+- WhatsApp Note-to-Self command replies remain in WhatsApp Note-to-Self; Telegram command replies are sent back to `TELEGRAM_CHAT_ID`.
 
 ### Automatic Manual Takeover
 Whenever you reply manually from your phone to a whitelisted contact:

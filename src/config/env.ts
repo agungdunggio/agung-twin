@@ -61,6 +61,19 @@ const baseEnvSchema = z.object({
 
   TELEGRAM_BOT_TOKEN: optionalNonEmptyString,
   TELEGRAM_CHAT_ID: optionalNonEmptyString,
+  TELEGRAM_COMMANDS_ENABLED: z.preprocess(
+    (v) => {
+      if (v === '' || v === undefined) return true;
+      if (typeof v === 'boolean') return v;
+      if (typeof v === 'string') {
+        const lower = v.trim().toLowerCase();
+        if (lower === 'true') return true;
+        if (lower === 'false') return false;
+      }
+      return v;
+    },
+    z.boolean().default(true)
+  ),
 });
 
 type RawEnv = z.infer<typeof baseEnvSchema>;

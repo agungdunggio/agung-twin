@@ -361,58 +361,63 @@ export class BotOrchestrator {
     );
   }
 
-  private async handleSelfMessage(event: SelfMessageEvent): Promise<void> {
-    if (event.isNoteToSelf && event.text.trim().startsWith('!')) {
-      const parts = event.text.trim().split(/\s+/);
-      const cmd = (parts[0] ?? '').toLowerCase();
-      const reply = await this.deps.control.handleCommand(event.text);
+  async executeOwnerCommand(rawText: string): Promise<string> {
+    const parts = rawText.trim().split(/\s+/);
+    const cmd = (parts[0] ?? '').toLowerCase();
+    const reply = await this.deps.control.handleCommand(rawText);
 
-      if (cmd === '!pause') {
-        for (const chatId of this.configByExternalId.keys()) {
-          this.bumpGeneration(chatId);
-          this.deps.debouncer.cancel(chatId);
-          this.queuedBatchesByChat.delete(chatId);
-        }
-        if (await this.deps.control.isGlobalPaused()) {
-          this.clearTimers();
-        } else {
-          const allContacts = await this.deps.repo.listContacts();
-          for (const c of allContacts) {
-            if (
-              c.enabled &&
-              c.pausedUntil &&
-              c.pausedUntil > this.now() &&
-              this.configByExternalId.has(c.externalId)
-            ) {
-              this.schedulePauseExpiry(c.externalId, c.pausedUntil);
-            }
-          }
-        }
-      } else if (cmd === '!resume') {
-        if (!parts[1] || parts[1].toLowerCase() === 'all') {
-          this.clearTimers();
-        } else {
-          const allContacts = await this.deps.repo.listContacts();
-          for (const c of allContacts) {
-            if (!c.pausedUntil || c.pausedUntil <= this.now()) {
-              this.clearPauseState(c.externalId);
-            }
-          }
-        }
-      } else if (cmd === '!profile') {
+    if (cmd === '!pause') {
+      for (const chatId of this.configByExternalId.keys()) {
+        this.bumpGeneration(chatId);
+        this.deps.debouncer.cancel(chatId);
+        this.queuedBatchesByChat.delete(chatId);
+      }
+      if (await this.deps.control.isGlobalPaused()) {
+        this.clearTimers();
+      } else {
         const allContacts = await this.deps.repo.listContacts();
         for (const c of allContacts) {
-          const existingCfg = this.configByExternalId.get(c.externalId);
-          if (existingCfg) {
-            this.configByExternalId.set(c.externalId, {
-              ...existingCfg,
-              languageStyle: c.languageStyle,
-              closeness: c.closeness,
-            });
+          if (
+            c.enabled &&
+            c.pausedUntil &&
+            c.pausedUntil > this.now() &&
+            this.configByExternalId.has(c.externalId)
+          ) {
+            this.schedulePauseExpiry(c.externalId, c.pausedUntil);
           }
         }
       }
+    } else if (cmd === '!resume') {
+      if (!parts[1] || parts[1].toLowerCase() === 'all') {
+        this.clearTimers();
+      } else {
+        const allContacts = await this.deps.repo.listContacts();
+        for (const c of allContacts) {
+          if (!c.pausedUntil || c.pausedUntil <= this.now()) {
+            this.clearPauseState(c.externalId);
+          }
+        }
+      }
+    } else if (cmd === '!profile') {
+      const allContacts = await this.deps.repo.listContacts();
+      for (const c of allContacts) {
+        const existingCfg = this.configByExternalId.get(c.externalId);
+        if (existingCfg) {
+          this.configByExternalId.set(c.externalId, {
+            ...existingCfg,
+            languageStyle: c.languageStyle,
+            closeness: c.closeness,
+          });
+        }
+      }
+    }
 
+    return reply;
+  }
+
+  private async handleSelfMessage(event: SelfMessageEvent): Promise<void> {
+    if (event.isNoteToSelf && event.text.trim().startsWith('!')) {
+      const reply = await this.executeOwnerCommand(event.text);
       await this.deps.channel.sendOwnerAlert(reply);
       return;
     }

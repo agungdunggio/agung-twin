@@ -34,11 +34,12 @@ cp .env.example .env
 | `AUTO_PAUSE_MINUTES` | `30` | No | Default pause duration (minutes) when owner replies manually from phone |
 | `HISTORY_LIMIT` | `25` | No | Number of recent messages loaded into prompt context |
 | `TELEGRAM_BOT_TOKEN` | — | No | Optional Telegram Bot API token (must be paired with `TELEGRAM_CHAT_ID`; redacted in logs) |
-| `TELEGRAM_CHAT_ID` | — | No | Optional numeric Telegram chat/user ID for owner escalation alerts (must be paired with `TELEGRAM_BOT_TOKEN`) |
+| `TELEGRAM_CHAT_ID` | — | No | Optional numeric Telegram chat/user ID for owner escalation alerts & remote commands (must be paired with `TELEGRAM_BOT_TOKEN`) |
+| `TELEGRAM_COMMANDS_ENABLED` | `true` | No | Enable 2-way Telegram remote commands (long-polling `getUpdates`, strictly restricted to `TELEGRAM_CHAT_ID`) |
 
 ### Optional: Telegram Bot Owner Alerts
 
-When both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, owner escalation alerts (incoming calls, View Once media, AI escalations, and AI quota/outage alerts) are delivered to **both** Telegram and WhatsApp Note-to-Self. Note-to-Self `!` command replies (`!status`, `!mode`, `!profile`, `!pause`, `!resume`, `!help`) remain in WhatsApp Note-to-Self only.
+When both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, owner escalation alerts (incoming calls, View Once media, AI escalations, and AI quota/outage alerts) are delivered to **both** Telegram and WhatsApp Note-to-Self. When `TELEGRAM_COMMANDS_ENABLED=true` (default), you can also send remote commands (`!status`, `!mode`, `!profile`, `!memories`, `!remember`, `!forget`, `!pause`, `!resume`, `!help`, or `/` aliases like `/start`, `/status`) directly from Telegram — strictly restricted to `TELEGRAM_CHAT_ID`.
 
 Setup steps:
 1. Message `@BotFather` on Telegram and run `/newbot` to create a bot and copy its `TELEGRAM_BOT_TOKEN`.

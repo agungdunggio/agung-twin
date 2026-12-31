@@ -41,6 +41,7 @@ function makeEnv(): Env {
     REPLY_DELAY_MAX_MS: 0,
     AUTO_PAUSE_MINUTES: 10,
     HISTORY_LIMIT: 25,
+    TELEGRAM_COMMANDS_ENABLED: true,
   };
 }
 
@@ -651,9 +652,30 @@ describe('BotOrchestrator post-pause catch-up', () => {
     });
 
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(generateReplyMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(generateReplyMock).toHaveBeenCalledTimes(1);
+    });
     const input = generateReplyMock.mock.calls[0]?.[0];
     expect(input?.currentBatch.map((m) => m.messageId)).toEqual(['keep-1']);
     expect(input?.recentHistory.map((m) => m.externalMessageId)).toEqual(['keep-1']);
+  });
+
+  it('executeOwnerCommand cancels pending debouncer and in-flight AI on !pause and syncs !profile', async () => {
+    await handlers.onIncomingMessage?.(makeIncoming('u1', 'halo bro', CHAT_A));
+    expect(debouncer.hasPending(CHAT_A)).toBe(true);
+
+    const pauseReply = await orchestrator.executeOwnerCommand('!pause');
+    expect(pauseReply).toContain('di-pause secara global');
+    expect(debouncer.hasPending(CHAT_A)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(generateReplyMock).not.toHaveBeenCalled();
+
+    await orchestrator.executeOwnerCommand('!resume');
+    await orchestrator.executeOwnerCommand('!profile contact-a closeness close');
+    await orchestrator.processBatch(CHAT_A, [makeIncoming('u2', 'tes lagi', CHAT_A)]);
+
+    expect(generateReplyMock).toHaveBeenCalledTimes(1);
+    expect(generateReplyMock.mock.calls[0]?.[0].contact.closeness).toBe('close');
   });
 });

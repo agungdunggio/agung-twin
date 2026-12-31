@@ -1,4 +1,4 @@
-import { downloadMediaMessage, type WAMessage, type WASocket } from '@whiskeysockets/baileys';
+import { downloadMediaMessage, proto, type WAMessage, type WASocket } from '@whiskeysockets/baileys';
 import type { Logger } from 'pino';
 import type { MediaAttachment, ViewOnceMediaKind } from '../types.js';
 
@@ -231,6 +231,23 @@ export function extractSelfMessageContent(msg: WAMessage): ExtractedSelfMessage 
   }
 
   return text ? { text } : undefined;
+}
+
+/**
+ * Extracts the target message ID when a WhatsApp message is a `protocolMessage` of type `REVOKE`
+ * ("Delete for everyone"). Returns `undefined` for all other message types.
+ */
+export function extractRevokedMessageId(msg: WAMessage): string | undefined {
+  const { content } = unwrapMessageWithMeta(msg.message);
+  const protocolMsg = content?.protocolMessage;
+  if (!protocolMsg) return undefined;
+
+  if (protocolMsg.type !== proto.Message.ProtocolMessage.Type.REVOKE) {
+    return undefined;
+  }
+
+  const revokedId = protocolMsg.key?.id?.trim();
+  return revokedId || undefined;
 }
 
 export function extractQuotedFromWAMessage(msg: WAMessage): ExtractedQuotedMessage | undefined {

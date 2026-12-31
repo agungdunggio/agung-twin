@@ -6,6 +6,7 @@ import type {
   CallEvent,
   ChannelAdapter,
   IncomingMessage,
+  MessageRevokedEvent,
   PresenceEvent,
   SelfMessageEvent,
   ViewOnceMediaKind,
@@ -140,6 +141,7 @@ export class BotOrchestrator {
       onIncomingMessage: (msg) => this.handleIncoming(msg),
       onPresence: (event) => this.handlePresence(event),
       onSelfMessage: (event) => this.handleSelfMessage(event),
+      onMessageRevoked: (event) => this.handleMessageRevoked(event),
       onCall: (event) => this.handleCall(event),
     });
   }
@@ -295,6 +297,68 @@ export class BotOrchestrator {
   private handlePresence(event: PresenceEvent): void {
     if (!this.configByExternalId.has(event.chatId)) return;
     this.deps.debouncer.handlePresence(event);
+  }
+
+  private async handleMessageRevoked(event: MessageRevokedEvent): Promise<void> {
+    const cfg = this.configByExternalId.get(event.chatId);
+    if (!cfg || !cfg.enabled) return;
+
+    const removedFromDebouncer = this.deps.debouncer.removeMessage(
+      event.chatId,
+      event.revokedMessageId
+    );
+
+    let removedFromPaused = false;
+    const paused = this.pausedMessagesByChat.get(event.chatId);
+    if (paused) {
+      const nextPaused = paused.filter((m) => m.messageId !== event.revokedMessageId);
+      if (nextPaused.length !== paused.length) {
+        removedFromPaused = true;
+        if (nextPaused.length === 0) {
+          this.clearPauseState(event.chatId);
+        } else {
+          this.pausedMessagesByChat.set(event.chatId, nextPaused);
+        }
+      }
+    }
+
+    let removedFromQueued = false;
+    const queued = this.queuedBatchesByChat.get(event.chatId);
+    if (queued) {
+      const nextQueued = queued.messages.filter((m) => m.messageId !== event.revokedMessageId);
+      if (nextQueued.length !== queued.messages.length) {
+        removedFromQueued = true;
+        if (nextQueued.length === 0) {
+          this.queuedBatchesByChat.delete(event.chatId);
+        } else {
+          queued.messages = nextQueued;
+        }
+      }
+    }
+
+    if (this.latestIncomingMessageIdByChat.get(event.chatId) === event.revokedMessageId) {
+      this.latestIncomingMessageIdByChat.delete(event.chatId);
+    }
+
+    let removedFromDb = false;
+    const contact = await this.deps.repo.getContactByExternalId(event.chatId);
+    if (contact) {
+      removedFromDb = await this.deps.repo.deleteMessageByExternalId(
+        contact.id,
+        event.revokedMessageId
+      );
+    }
+
+    this.deps.logger.info(
+      {
+        chatId: event.chatId,
+        removedFromDebouncer,
+        removedFromPaused,
+        removedFromQueued,
+        removedFromDb,
+      },
+      'Pesan kontak ditarik (REVOKE), dibersihkan dari buffer dan riwayat'
+    );
   }
 
   private async handleSelfMessage(event: SelfMessageEvent): Promise<void> {

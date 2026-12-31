@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import type { WAMessage, WASocket } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IncomingMessage, SelfMessageEvent } from '../src/channels/types.js';
+import type { IncomingMessage, MessageRevokedEvent, SelfMessageEvent } from '../src/channels/types.js';
 import { WhatsAppAdapter } from '../src/channels/whatsapp/client.js';
 import { resolveCanonicalJid, setBoundedCacheEntry } from '../src/channels/whatsapp/jid.js';
 import { extractWhatsAppContent, MAX_MEDIA_BYTES } from '../src/channels/whatsapp/media.js';
@@ -351,6 +351,96 @@ describe('WhatsApp security hardening', () => {
           isNoteToSelf: false,
         },
       ]);
+    } finally {
+      rmSync(tmpAuthDir, { recursive: true, force: true });
+    }
+  });
+
+  it('emits onMessageRevoked for allowlisted REVOKE and cleans caches while ignoring group/unallowlisted/fromMe REVOKE', async () => {
+    const tmpAuthDir = mkdtempSync(join(tmpdir(), 'agung-twin-wa-revoke-'));
+    try {
+      const adapter = new WhatsAppAdapter({
+        authDir: tmpAuthDir,
+        watchJids: ['6280000000000@s.whatsapp.net'],
+        logger: pino({ level: 'silent' }),
+      });
+
+      const revoked: MessageRevokedEvent[] = [];
+      const selfEvents: SelfMessageEvent[] = [];
+      adapter.setHandlers({
+        onMessageRevoked: (ev) => {
+          revoked.push(ev);
+        },
+        onSelfMessage: (ev) => {
+          selfEvents.push(ev);
+        },
+      });
+
+      await adapter.start();
+      await mockSocketEvHandlers.get('connection.update')?.({ connection: 'open' });
+      const upsert = mockSocketEvHandlers.get('messages.upsert');
+      const targetJid = '6280000000000@s.whatsapp.net';
+
+      // Incoming message gets cached
+      await upsert?.({
+        type: 'notify',
+        messages: [
+          {
+            key: { id: 'msg-to-revoke', remoteJid: targetJid, fromMe: false },
+            message: { conversation: 'pesan salah' },
+            messageTimestamp: 1700000010,
+          },
+        ] as unknown as WAMessage[],
+      });
+
+      const internals = adapter as unknown as {
+        incomingRawMessages: Map<string, WAMessage>;
+        incomingJidByMessageId: Map<string, string>;
+      };
+      expect(internals.incomingRawMessages.has('msg-to-revoke')).toBe(true);
+      expect(internals.incomingJidByMessageId.has('msg-to-revoke')).toBe(true);
+
+      // Group, unallowlisted, and fromMe REVOKEs must be ignored
+      await upsert?.({
+        type: 'notify',
+        messages: [
+          {
+            key: { id: 'rev-grp', remoteJid: '120363000000000000@g.us', fromMe: false },
+            message: { protocolMessage: { type: 0, key: { id: 'g-1' } } },
+          },
+          {
+            key: { id: 'rev-unwatched', remoteJid: '6281111111111@s.whatsapp.net', fromMe: false },
+            message: { protocolMessage: { type: 0, key: { id: 'u-1' } } },
+          },
+          {
+            key: { id: 'rev-self', remoteJid: targetJid, fromMe: true },
+            message: { protocolMessage: { type: 0, key: { id: 's-1' } } },
+          },
+        ] as unknown as WAMessage[],
+      });
+      expect(revoked).toHaveLength(0);
+      expect(selfEvents).toHaveLength(0);
+
+      // Allowlisted contact REVOKE emits and cleans caches
+      await upsert?.({
+        type: 'notify',
+        messages: [
+          {
+            key: { id: 'rev-1', remoteJid: targetJid, fromMe: false },
+            message: { protocolMessage: { type: 0, key: { id: 'msg-to-revoke' } } },
+          },
+        ] as unknown as WAMessage[],
+      });
+
+      expect(revoked).toEqual([
+        {
+          channel: 'whatsapp',
+          chatId: targetJid,
+          revokedMessageId: 'msg-to-revoke',
+        },
+      ]);
+      expect(internals.incomingRawMessages.has('msg-to-revoke')).toBe(false);
+      expect(internals.incomingJidByMessageId.has('msg-to-revoke')).toBe(false);
     } finally {
       rmSync(tmpAuthDir, { recursive: true, force: true });
     }

@@ -53,10 +53,17 @@ export interface SelfMessageEvent {
   isNoteToSelf: boolean;
 }
 
+export interface MessageRevokedEvent {
+  channel: string;
+  chatId: string;
+  revokedMessageId: string;
+}
+
 export interface ChannelHandlers {
   onIncomingMessage?: (msg: IncomingMessage) => void | Promise<void>;
   onPresence?: (event: PresenceEvent) => void | Promise<void>;
   onSelfMessage?: (event: SelfMessageEvent) => void | Promise<void>;
+  onMessageRevoked?: (event: MessageRevokedEvent) => void | Promise<void>;
   onCall?: (event: CallEvent) => void | Promise<void>;
 }
 

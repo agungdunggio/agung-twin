@@ -13,7 +13,7 @@ Every change to message routing, takeover/pause logic, batching, media handling,
 - Disabled contacts (`!contact.enabled`) never trigger auto-reply or post-pause catch-up.
 
 ### I2 — Owner Manual Takeover & Pause Supremacy *(Formal Verification Target)*
-- Whenever the owner sends a manual reply with text/caption (`fromMe = true` outside `botSentIds`; media-only replies without text/caption are currently skipped in `WhatsAppAdapter`), `BotOrchestrator.handleSelfMessage`:
+- Whenever the owner sends a manual reply — including text, caption, or media-only messages (`fromMe = true` outside `botSentIds`; non-reply protocol/reaction/key-distribution stubs are ignored in `WhatsAppAdapter`), `BotOrchestrator.handleSelfMessage`:
   1. Increments `generationByChat` and aborts any active `AbortController` in `activeAbortByChat`.
   2. Cancels pending debounce buffers, clears paused catch-up state, and drops queued batches for that chat.
   3. Persists the manual message (`role: 'owner_manual'`) and sets `pausedUntil` via `ControlService.triggerManualTakeover`.
@@ -66,7 +66,7 @@ Every change to message routing, takeover/pause logic, batching, media handling,
 | Invariant | Primary Modules | Vitest Suites | Formal Check |
 | --- | --- | --- | --- |
 | I1 (Allowlist & Non-DM) | `src/channels/whatsapp/client.ts`, `src/core/orchestrator.ts` | `tests/whatsapp-security.test.ts`, `tests/contacts-config.test.ts` | Tests only |
-| I2 (Takeover & Pause) | `src/core/orchestrator.ts`, `src/core/control.ts`, `src/core/human-sender.ts` | `tests/orchestrator.test.ts`, `tests/control.test.ts`, `tests/human-sender.test.ts` | Required on changes via `.agents/skills/verify-formal-<property>/` *(not yet created)* |
+| I2 (Takeover & Pause) | `src/core/orchestrator.ts`, `src/core/control.ts`, `src/core/human-sender.ts`, `src/channels/whatsapp/client.ts` | `tests/orchestrator.test.ts`, `tests/control.test.ts`, `tests/human-sender.test.ts`, `tests/whatsapp-security.test.ts` | `.agents/skills/verify-formal-takeover-pause/` *(TLC blocked when `tla2tools.jar` not installed)* |
 | I3 (Batching & Bounds) | `src/core/orchestrator.ts`, `src/core/debouncer.ts`, `src/channels/whatsapp/media.ts` | `tests/debouncer.test.ts`, `tests/orchestrator.test.ts`, `tests/quoted-reply.test.ts`, `tests/whatsapp-security.test.ts` | Required on changes via `.agents/skills/verify-formal-<property>/` *(not yet created)* |
 | I4 (View Once & Escalation) | `src/channels/whatsapp/client.ts`, `src/channels/whatsapp/media.ts`, `src/core/orchestrator.ts` | `tests/view-once.test.ts`, `tests/orchestrator.test.ts`, `tests/gemini-provider.test.ts`, `tests/telegram-notifier.test.ts` | Tests only |
 | I5 (Bounded Caches & Paths) | `src/channels/whatsapp/client.ts`, `src/channels/whatsapp/jid.ts`, `src/core/orchestrator.ts`, `src/db/repository.ts` | `tests/security-hardening.test.ts`, `tests/whatsapp-security.test.ts`, `tests/whatsapp-jid.test.ts` | Tests only |

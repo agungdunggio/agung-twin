@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Added
+- Note-to-Self memory management commands (`!memories`, `!remember`, `!forget`) with contact-scoped deletion/clearing and a 300-character fact bound (#56, #61).
+- 2-way Telegram Bot remote commands (`TelegramCommandPoller` long-polling `getUpdates`, `TELEGRAM_COMMANDS_ENABLED` defaulting to `true`), strictly restricted to `TELEGRAM_CHAT_ID` with `from.is_bot === false`, pre-startup stale message filtering, `/` command aliases, and shared `BotOrchestrator.executeOwnerCommand` (#57, #62).
+- Project-scoped formal verification skills and TLC2-verified TLA+ specifications for `I2` (`.agents/skills/verify-formal-takeover-pause/`) and `I3` (`.agents/skills/verify-formal-batch-serialization/`) alongside `docs/INVARIANTS.md` (#51, #52, #53, #54, #58, #59).
+
+### Fixed
+- Trigger owner manual takeover and persist `owner_manual` history (with `mediaType`) for media-only `fromMe` replies (stickers, photos, voice notes, videos, documents, locations, contacts, view-once) without downloading media bytes, while ignoring bot echoes and protocol/reaction stubs (#53, #58).
+- Handle incoming `protocolMessage` (`REVOKE`) deletions from allowlisted contacts by cleaning adapter caches, removing revoked messages from `MessageDebouncer` (cancelling timers when empty), paused catch-up queues, `queuedBatchesByChat`, and SQLite (`role = 'user'`) (#54, #59).
+- Preserve live `!profile` overrides (`languageStyle`, `closeness`) across restarts via `bot_state` override markers in `BotRepository` and startup hydration via `syncContactsOnStartup` (#55, #60).
+
+### Changed
+- Aligned agent/contributor workflow (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `CONTRIBUTING.md`, `.github/pull_request_template.md`) and `.gitignore` coverage for local AI tool state (#49, #50, #51, #52).
+- Updated dependencies: `@whiskeysockets/baileys` `7.2.1` → `7.3.0` (#48), `@google/genai` `3.9.0` → `3.12.0` (#47), `tsx` `4.23.15` → `4.23.16`, and `typescript` `7.0.2` → `7.1.2` (#44).
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

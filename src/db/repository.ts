@@ -11,6 +11,8 @@ import {
   type MessageRow,
 } from './schema.js';
 
+export const MAX_MEMORY_FACT_LENGTH = 300;
+
 function profileOverrideKey(contactId: string, field: 'language_style' | 'closeness'): string {
   return `profile_override:${contactId}:${field}`;
 }
@@ -190,9 +192,11 @@ export class BotRepository {
     facts: string[],
     source: 'auto' | 'manual' = 'auto',
     now = Date.now()
-  ): Promise<void> {
-    const cleaned = facts.map((f) => f.trim()).filter(Boolean);
-    if (cleaned.length === 0) return;
+  ): Promise<number> {
+    const cleaned = facts
+      .map((f) => f.trim())
+      .filter((f) => f.length > 0 && f.length <= MAX_MEMORY_FACT_LENGTH);
+    if (cleaned.length === 0) return 0;
 
     const existing = await this.getMemories(contactId);
     const seen = new Set(existing.map((m) => m.fact.toLowerCase()));
@@ -204,7 +208,7 @@ export class BotRepository {
       seen.add(key);
       unique.push(fact);
     }
-    if (unique.length === 0) return;
+    if (unique.length === 0) return 0;
 
     await this.db.insert(memories).values(
       unique.map((fact) => ({
@@ -214,6 +218,7 @@ export class BotRepository {
         createdAt: now,
       }))
     );
+    return unique.length;
   }
 
   async getMemories(contactId: string, limit = 50): Promise<MemoryRow[]> {
@@ -225,6 +230,22 @@ export class BotRepository {
       .limit(limit);
 
     return rows.reverse();
+  }
+
+  async deleteMemory(contactId: string, memoryId: number): Promise<boolean> {
+    const deleted = await this.db
+      .delete(memories)
+      .where(and(eq(memories.contactId, contactId), eq(memories.id, memoryId)))
+      .returning({ id: memories.id });
+    return deleted.length > 0;
+  }
+
+  async clearMemories(contactId: string): Promise<number> {
+    const deleted = await this.db
+      .delete(memories)
+      .where(eq(memories.contactId, contactId))
+      .returning({ id: memories.id });
+    return deleted.length;
   }
 
   async getBotState(key: string): Promise<string | undefined> {

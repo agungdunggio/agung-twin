@@ -134,4 +134,66 @@ describe('ControlService', () => {
     const badFormat = await control.handleCommand('!profile target-1 foo bar', now + 700);
     expect(badFormat).toContain('Format `!profile` tidak valid');
   });
+
+  it('handles !memories, !remember, and !forget with validation and cross-contact isolation', async () => {
+    const now = 1_700_000_000_000;
+    await repo.upsertContact({
+      id: 'target-2',
+      channel: 'whatsapp',
+      externalId: '628222@s.whatsapp.net',
+      displayName: 'Budi Santoso',
+      relationship: 'teman',
+      styleNotes: '',
+      languageStyle: 'auto',
+      closeness: 'normal',
+      enabled: true,
+    });
+
+    const helpReply = await control.handleCommand('!help', now);
+    expect(helpReply).toContain('!memories');
+    expect(helpReply).toContain('!remember');
+    expect(helpReply).toContain('!forget');
+
+    const emptyOverview = await control.handleCommand('!memories', now);
+    expect(emptyOverview).toContain('Rina (target-1): 0 memori');
+
+    const emptyDetail = await control.handleCommand('!memories Rina', now);
+    expect(emptyDetail).toContain('Belum ada memori tersimpan');
+
+    // Add memory using multi-word displayName and single-word id
+    const addMulti = await control.handleCommand('!remember Budi Santoso Suka kopi tubruk', now);
+    expect(addMulti).toContain('Memori disimpan untuk *Budi Santoso*');
+    const dupMulti = await control.handleCommand('!remember target-2 suka kopi tubruk', now);
+    expect(dupMulti).toContain('sudah ada');
+
+    const addRina = await control.handleCommand('!remember target-1 Alergi kacang', now);
+    expect(addRina).toContain('Memori disimpan untuk *Rina*');
+
+    const tooLong = await control.handleCommand(`!remember target-1 ${'a'.repeat(301)}`, now);
+    expect(tooLong).toContain('terlalu panjang');
+
+    const budiList = await control.handleCommand('!memories Budi Santoso', now);
+    expect(budiList).toContain('Suka kopi tubruk');
+    const budiMem = (await repo.getMemories('target-2'))[0]!;
+    expect(budiList).toContain(`#${budiMem.id}`);
+
+    // Cross-contact forget must not delete Budi's memory
+    const crossForget = await control.handleCommand(`!forget target-1 ${budiMem.id}`, now);
+    expect(crossForget).toContain('tidak ditemukan');
+    expect(await repo.getMemories('target-2')).toHaveLength(1);
+
+    // Invalid ID format
+    const badId = await control.handleCommand('!forget target-2 abc', now);
+    expect(badId).toContain('tidak valid');
+
+    // Delete with #id prefix
+    const deletedOne = await control.handleCommand(`!forget Budi Santoso #${budiMem.id}`, now);
+    expect(deletedOne).toContain(`Memori #${budiMem.id} dihapus`);
+    expect(await repo.getMemories('target-2')).toHaveLength(0);
+
+    // Clear all for Rina
+    const clearedAll = await control.handleCommand('!forget Rina all', now);
+    expect(clearedAll).toContain('Dihapus 1 memori');
+    expect(await repo.getMemories('target-1')).toHaveLength(0);
+  });
 });

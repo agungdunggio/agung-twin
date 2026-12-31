@@ -21,5 +21,7 @@ Closes #
 
 - [ ] Linked to a GitHub Issue (`Closes #...`)
 - [ ] `pnpm type-check && pnpm test && pnpm build` passed locally
-- [ ] Audited diff for secrets, phone numbers, LIDs, and private configs (`.env`, `config/contacts.json`, `config/persona.md`, `data/`)
+- [ ] Pre-merge code & security self-review completed (including invariants `I1`–`I7` and privacy/secret audit of `.env`, `config/contacts.json`, `config/persona.md`, `data/`)
+- [ ] Independent code review completed (or noted in hand-off)
+- [ ] Formal verification check run (or N/A — no covered state machines `I2`/`I3` changed)
 - [ ] Targets `dev` (feature/fix) or `main` from `dev` (release PR)

@@ -15,11 +15,14 @@ Thank you for contributing! Please follow the workflow below so `main` stays cle
    ```bash
    pnpm type-check && pnpm test && pnpm build
    ```
-4. **Privacy Check**:
-   - Never commit `.env`, `config/contacts.json`, `config/persona.md`, `data/`, or any real phone numbers, LIDs, or API keys.
+   - Preserve the invariants in [docs/INVARIANTS.md](docs/INVARIANTS.md).
+   - Changes to covered state machines (`I2` takeover/pause cancellation or `I3` per-chat batch serialization) also require a formal verification check under `.agents/skills/verify-formal-<property>/` (report as **blocked** if the verifier is not installed; never auto-install).
+4. **Privacy & Self-Review**:
+   - Never commit `.env`, `config/contacts.json`, `config/persona.md`, `data/`, `docs-dev/`, or any real phone numbers, LIDs, or API keys.
+   - Inspect your full diff line-by-line for security, privacy, and invariant regressions before opening a PR.
 5. **Open a Pull Request**:
    - Target `dev` (or `main` from `dev` for releases).
    - Fill out `.github/pull_request_template.md` (`Summary`, `Evidence`, `Merge Danger`) and link the issue (`Closes #<id>`).
-   - Wait for CI (`verify`) and owner approval (`@agungdunggio`) before merging.
+   - Arrange an independent code review (separate from the author), then wait for CI (`verify`) and explicit owner approval (`@agungdunggio`) before merging.
 
-See [AGENTS.md](AGENTS.md) for the complete engineering & AI-agent ruleset.
+See [AGENTS.md](AGENTS.md) and [docs/INVARIANTS.md](docs/INVARIANTS.md) for the complete engineering & AI-agent ruleset.

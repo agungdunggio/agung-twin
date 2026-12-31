@@ -1,4 +1,4 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import type { ContactConfig } from '../config/contacts.js';
 import type { AppDatabase } from './index.js';
 import {
@@ -11,12 +11,40 @@ import {
   type MessageRow,
 } from './schema.js';
 
+export const MAX_MEMORY_FACT_LENGTH = 300;
+
+function profileOverrideKey(contactId: string, field: 'language_style' | 'closeness'): string {
+  return `profile_override:${contactId}:${field}`;
+}
+
+export async function syncContactsOnStartup(
+  repo: BotRepository,
+  configs: ContactConfig[],
+  now = Date.now()
+): Promise<ContactConfig[]> {
+  const hydrated: ContactConfig[] = [];
+  for (const cfg of configs) {
+    const row = await repo.upsertContact(cfg, now);
+    hydrated.push({
+      ...cfg,
+      languageStyle: row.languageStyle,
+      closeness: row.closeness,
+    });
+  }
+  return hydrated;
+}
+
 export class BotRepository {
   constructor(private readonly db: AppDatabase) {}
 
   async upsertContact(config: ContactConfig, now = Date.now()): Promise<ContactRow> {
     const existing = await this.getContactById(config.id);
     if (existing) {
+      const [styleOverride, closenessOverride] = await Promise.all([
+        this.getBotState(profileOverrideKey(config.id, 'language_style')),
+        this.getBotState(profileOverrideKey(config.id, 'closeness')),
+      ]);
+
       await this.db
         .update(contacts)
         .set({
@@ -25,8 +53,10 @@ export class BotRepository {
           displayName: config.displayName,
           relationship: config.relationship,
           styleNotes: config.styleNotes,
-          languageStyle: config.languageStyle ?? 'auto',
-          closeness: config.closeness ?? 'normal',
+          languageStyle:
+            styleOverride === 'true' ? existing.languageStyle : (config.languageStyle ?? 'auto'),
+          closeness:
+            closenessOverride === 'true' ? existing.closeness : (config.closeness ?? 'normal'),
           enabled: config.enabled,
           updatedAt: now,
         })
@@ -86,6 +116,9 @@ export class BotRepository {
     },
     now = Date.now()
   ): Promise<ContactRow | undefined> {
+    const existing = await this.getContactById(contactId);
+    if (!existing) return undefined;
+
     const payload: {
       updatedAt: number;
       languageStyle?: ContactRow['languageStyle'];
@@ -102,6 +135,12 @@ export class BotRepository {
     }
 
     await this.db.update(contacts).set(payload).where(eq(contacts.id, contactId));
+    if (updates.languageStyle !== undefined) {
+      await this.setBotState(profileOverrideKey(contactId, 'language_style'), 'true', now);
+    }
+    if (updates.closeness !== undefined) {
+      await this.setBotState(profileOverrideKey(contactId, 'closeness'), 'true', now);
+    }
     return this.getContactById(contactId);
   }
 
@@ -134,14 +173,30 @@ export class BotRepository {
     return rows.reverse();
   }
 
+  async deleteMessageByExternalId(contactId: string, externalMessageId: string): Promise<boolean> {
+    const result = await this.db
+      .delete(messages)
+      .where(
+        and(
+          eq(messages.contactId, contactId),
+          eq(messages.externalMessageId, externalMessageId),
+          eq(messages.role, 'user')
+        )
+      )
+      .returning({ id: messages.id });
+    return result.length > 0;
+  }
+
   async addMemories(
     contactId: string,
     facts: string[],
     source: 'auto' | 'manual' = 'auto',
     now = Date.now()
-  ): Promise<void> {
-    const cleaned = facts.map((f) => f.trim()).filter(Boolean);
-    if (cleaned.length === 0) return;
+  ): Promise<number> {
+    const cleaned = facts
+      .map((f) => f.trim())
+      .filter((f) => f.length > 0 && f.length <= MAX_MEMORY_FACT_LENGTH);
+    if (cleaned.length === 0) return 0;
 
     const existing = await this.getMemories(contactId);
     const seen = new Set(existing.map((m) => m.fact.toLowerCase()));
@@ -153,7 +208,7 @@ export class BotRepository {
       seen.add(key);
       unique.push(fact);
     }
-    if (unique.length === 0) return;
+    if (unique.length === 0) return 0;
 
     await this.db.insert(memories).values(
       unique.map((fact) => ({
@@ -163,6 +218,7 @@ export class BotRepository {
         createdAt: now,
       }))
     );
+    return unique.length;
   }
 
   async getMemories(contactId: string, limit = 50): Promise<MemoryRow[]> {
@@ -174,6 +230,22 @@ export class BotRepository {
       .limit(limit);
 
     return rows.reverse();
+  }
+
+  async deleteMemory(contactId: string, memoryId: number): Promise<boolean> {
+    const deleted = await this.db
+      .delete(memories)
+      .where(and(eq(memories.contactId, contactId), eq(memories.id, memoryId)))
+      .returning({ id: memories.id });
+    return deleted.length > 0;
+  }
+
+  async clearMemories(contactId: string): Promise<number> {
+    const deleted = await this.db
+      .delete(memories)
+      .where(eq(memories.contactId, contactId))
+      .returning({ id: memories.id });
+    return deleted.length;
   }
 
   async getBotState(key: string): Promise<string | undefined> {

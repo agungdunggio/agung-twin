@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createClient } from '@libsql/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, type DatabaseHandle } from '../src/db/index.js';
-import { BotRepository } from '../src/db/repository.js';
+import { BotRepository, syncContactsOnStartup } from '../src/db/repository.js';
 
 describe('BotRepository', () => {
   let dbHandle: DatabaseHandle;
@@ -286,5 +286,86 @@ describe('BotRepository', () => {
 
     const missing = await repo.updateContactProfile('unknown-id', { closeness: 'distant' }, 4000);
     expect(missing).toBeUndefined();
+    expect(await repo.getBotState('profile_override:unknown-id:closeness')).toBeUndefined();
+  });
+
+  it('preserves live !profile overrides across upsertContact and hydrates via syncContactsOnStartup', async () => {
+    const baseConfig = {
+      id: 'target-live',
+      channel: 'whatsapp' as const,
+      externalId: '628666@s.whatsapp.net',
+      displayName: 'Dina',
+      relationship: 'teman',
+      styleNotes: 'santai',
+      languageStyle: 'auto' as const,
+      closeness: 'normal' as const,
+      enabled: true,
+    };
+
+    await repo.upsertContact(baseConfig, 1000);
+    await repo.updateContactProfile('target-live', { closeness: 'close' }, 2000);
+
+    // Config file changes languageStyle (not overridden) while closeness stays overridden
+    const hydrated = await syncContactsOnStartup(
+      repo,
+      [{ ...baseConfig, languageStyle: 'local', closeness: 'distant' }],
+      3000
+    );
+
+    expect(hydrated[0]).toMatchObject({
+      id: 'target-live',
+      languageStyle: 'local',
+      closeness: 'close',
+    });
+
+    const row = await repo.getContactById('target-live');
+    expect(row).toMatchObject({
+      languageStyle: 'local',
+      closeness: 'close',
+      updatedAt: 3000,
+    });
+  });
+
+  it('supports memory insert count, contact-scoped deleteMemory, and clearMemories', async () => {
+    await repo.upsertContact({
+      id: 'mem-a',
+      channel: 'whatsapp',
+      externalId: '628771@s.whatsapp.net',
+      displayName: 'A',
+      relationship: 'teman',
+      styleNotes: '',
+      languageStyle: 'auto',
+      closeness: 'normal',
+      enabled: true,
+    });
+    await repo.upsertContact({
+      id: 'mem-b',
+      channel: 'whatsapp',
+      externalId: '628772@s.whatsapp.net',
+      displayName: 'B',
+      relationship: 'teman',
+      styleNotes: '',
+      languageStyle: 'auto',
+      closeness: 'normal',
+      enabled: true,
+    });
+
+    expect(await repo.addMemories('mem-a', ['Suka teh', 'suka teh', 'Punya kucing'], 'manual')).toBe(2);
+    expect(await repo.addMemories('mem-a', ['SUKA TEH'], 'manual')).toBe(0);
+    expect(await repo.addMemories('mem-b', ['Kerja di Jakarta'], 'manual')).toBe(1);
+
+    const aMems = await repo.getMemories('mem-a');
+    expect(aMems).toHaveLength(2);
+    const firstId = aMems[0]!.id;
+
+    // Cross-contact delete must fail
+    expect(await repo.deleteMemory('mem-b', firstId)).toBe(false);
+    expect(await repo.deleteMemory('mem-a', firstId)).toBe(true);
+    expect(await repo.getMemories('mem-a')).toHaveLength(1);
+
+    // Clear only affects target contact
+    expect(await repo.clearMemories('mem-a')).toBe(1);
+    expect(await repo.getMemories('mem-a')).toHaveLength(0);
+    expect(await repo.getMemories('mem-b')).toHaveLength(1);
   });
 });

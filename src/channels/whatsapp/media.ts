@@ -1,4 +1,4 @@
-import { downloadMediaMessage, type WAMessage, type WASocket } from '@whiskeysockets/baileys';
+import { downloadMediaMessage, proto, type WAMessage, type WASocket } from '@whiskeysockets/baileys';
 import type { Logger } from 'pino';
 import type { MediaAttachment, ViewOnceMediaKind } from '../types.js';
 
@@ -44,6 +44,7 @@ function unwrapMessageWithMeta(raw?: WAMessage['message'] | null): UnwrappedMess
       current.viewOnceMessage?.message ??
       current.viewOnceMessageV2?.message ??
       current.viewOnceMessageV2Extension?.message ??
+      current.documentWithCaptionMessage?.message ??
       current.deviceSentMessage?.message ??
       undefined;
     if (!next) break;
@@ -161,6 +162,92 @@ export function extractTextFromWAMessage(msg: WAMessage): string {
     m.documentMessage?.caption ??
     ''
   ).trim();
+}
+
+export interface ExtractedSelfMessage {
+  text: string;
+  mediaType?: 'image' | 'audio' | 'sticker' | 'video';
+}
+
+/**
+ * Extracts text or a lightweight media placeholder from an owner's own (`fromMe = true`)
+ * WhatsApp message without downloading media bytes. Returns `undefined` for non-reply
+ * protocol/system stubs (revoke, reaction, sender key distribution, poll updates, etc.).
+ */
+export function extractSelfMessageContent(msg: WAMessage): ExtractedSelfMessage | undefined {
+  const { content } = unwrapMessageWithMeta(msg.message);
+  if (!content) {
+    if ((msg.key as { isViewOnce?: boolean } | undefined)?.isViewOnce) {
+      return { text: '[mengirim media sekali lihat]' };
+    }
+    return undefined;
+  }
+
+  if (
+    content.protocolMessage ||
+    content.senderKeyDistributionMessage ||
+    content.reactionMessage ||
+    content.pollUpdateMessage ||
+    content.keepInChatMessage ||
+    content.pinInChatMessage
+  ) {
+    return undefined;
+  }
+
+  const text = extractTextFromWAMessage(msg);
+
+  const viewOnceKind = detectViewOnceMedia(msg.message);
+  if (viewOnceKind) {
+    const label = `[${formatViewOnceLabel(viewOnceKind)}]`;
+    return {
+      text: text ? `${label} ${text}` : label,
+      mediaType: viewOnceKind === 'unknown' ? undefined : viewOnceKind,
+    };
+  }
+
+  if (content.stickerMessage) {
+    return { text: text || '[stiker]', mediaType: 'sticker' };
+  }
+  if (content.imageMessage) {
+    return { text: text || '[foto]', mediaType: 'image' };
+  }
+  if (content.videoMessage || content.ptvMessage) {
+    return { text: text || '[video]', mediaType: 'video' };
+  }
+  if (content.audioMessage) {
+    return { text: text || '[voice note]', mediaType: 'audio' };
+  }
+  if (content.documentMessage) {
+    const fileName = content.documentMessage.fileName?.trim();
+    return {
+      text: text || (fileName ? `[dokumen: ${fileName}]` : '[dokumen]'),
+    };
+  }
+  if (content.locationMessage || content.liveLocationMessage) {
+    return { text: text || '[lokasi]' };
+  }
+  if (content.contactMessage || content.contactsArrayMessage) {
+    return { text: text || '[kontak]' };
+  }
+
+  return text ? { text } : undefined;
+}
+
+/**
+ * Extracts the target message ID when a WhatsApp message is a `protocolMessage` of type `REVOKE`
+ * ("Delete for everyone"). Returns `undefined` for all other message types.
+ */
+export function extractRevokedMessageId(msg: WAMessage): string | undefined {
+  const { content } = unwrapMessageWithMeta(msg.message);
+  const protocolMsg = content?.protocolMessage;
+  if (!protocolMsg) return undefined;
+
+  if (protocolMsg.type !== proto.Message.ProtocolMessage.Type.REVOKE) {
+    return undefined;
+  }
+
+  const revokedId = protocolMsg.key?.id?.trim();
+  return revokedId || undefined;
 }
 
 export function extractQuotedFromWAMessage(msg: WAMessage): ExtractedQuotedMessage | undefined {

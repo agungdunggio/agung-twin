@@ -41,6 +41,7 @@ function makeEnv(): Env {
     REPLY_DELAY_MAX_MS: 0,
     AUTO_PAUSE_MINUTES: 10,
     HISTORY_LIMIT: 25,
+    TELEGRAM_COMMANDS_ENABLED: true,
   };
 }
 
@@ -589,5 +590,92 @@ describe('BotOrchestrator post-pause catch-up', () => {
     await customOrchestrator.processBatch(CHAT_B, [makeIncoming('m3', 'halo lagi', CHAT_B)]);
     expect(notifierAlerts).toHaveLength(2);
     expect(notifierAlerts[1]).toContain('Rina');
+  });
+
+  it('triggers manual takeover and persists mediaType for media-only SelfMessageEvent', async () => {
+    await handlers.onIncomingMessage?.(makeIncoming('u1', 'halo bro', CHAT_A));
+    expect(debouncer.hasPending(CHAT_A)).toBe(true);
+
+    await handlers.onSelfMessage?.({
+      channel: 'whatsapp',
+      chatId: CHAT_A,
+      messageId: 'self-img-1',
+      text: '[foto]',
+      mediaType: 'image',
+      isNoteToSelf: false,
+    });
+
+    expect(debouncer.hasPending(CHAT_A)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(generateReplyMock).not.toHaveBeenCalled();
+
+    const contact = (await repo.getContactByExternalId(CHAT_A))!;
+    expect(contact.pausedUntil).toBeGreaterThan(Date.now());
+
+    const history = await repo.getRecentMessages(contact.id, 10);
+    const manualMsg = history.find((m) => m.externalMessageId === 'self-img-1');
+    expect(manualMsg).toMatchObject({
+      role: 'owner_manual',
+      content: '[foto]',
+      mediaType: 'image',
+    });
+  });
+
+  it('cancels reply and deletes DB row when sole buffered message is revoked', async () => {
+    await handlers.onIncomingMessage?.(makeIncoming('rev-sole', 'pesan typo', CHAT_A));
+    expect(debouncer.hasPending(CHAT_A)).toBe(true);
+
+    await handlers.onMessageRevoked?.({
+      channel: 'whatsapp',
+      chatId: CHAT_A,
+      revokedMessageId: 'rev-sole',
+    });
+    expect(debouncer.hasPending(CHAT_A)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(generateReplyMock).not.toHaveBeenCalled();
+
+    const contact = (await repo.getContactByExternalId(CHAT_A))!;
+    const history = await repo.getRecentMessages(contact.id, 10);
+    expect(history).toHaveLength(0);
+  });
+
+  it('sends only remaining buffered message and removes revoked row from DB', async () => {
+    await handlers.onIncomingMessage?.(makeIncoming('keep-1', 'halo', CHAT_A));
+    await handlers.onIncomingMessage?.(makeIncoming('drop-2', 'salah kirim', CHAT_A));
+
+    await handlers.onMessageRevoked?.({
+      channel: 'whatsapp',
+      chatId: CHAT_A,
+      revokedMessageId: 'drop-2',
+    });
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.waitFor(() => {
+      expect(generateReplyMock).toHaveBeenCalledTimes(1);
+    });
+    const input = generateReplyMock.mock.calls[0]?.[0];
+    expect(input?.currentBatch.map((m) => m.messageId)).toEqual(['keep-1']);
+    expect(input?.recentHistory.map((m) => m.externalMessageId)).toEqual(['keep-1']);
+  });
+
+  it('executeOwnerCommand cancels pending debouncer and in-flight AI on !pause and syncs !profile', async () => {
+    await handlers.onIncomingMessage?.(makeIncoming('u1', 'halo bro', CHAT_A));
+    expect(debouncer.hasPending(CHAT_A)).toBe(true);
+
+    const pauseReply = await orchestrator.executeOwnerCommand('!pause');
+    expect(pauseReply).toContain('di-pause secara global');
+    expect(debouncer.hasPending(CHAT_A)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(generateReplyMock).not.toHaveBeenCalled();
+
+    await orchestrator.executeOwnerCommand('!resume');
+    await orchestrator.executeOwnerCommand('!profile contact-a closeness close');
+    await orchestrator.processBatch(CHAT_A, [makeIncoming('u2', 'tes lagi', CHAT_A)]);
+
+    expect(generateReplyMock).toHaveBeenCalledTimes(1);
+    expect(generateReplyMock.mock.calls[0]?.[0].contact.closeness).toBe('close');
   });
 });

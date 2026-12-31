@@ -21,7 +21,8 @@ import type {
 } from '../types.js';
 import { isLidJid, resolveCanonicalJid, setBoundedCacheEntry, stripDeviceSuffix } from './jid.js';
 import {
-  extractTextFromWAMessage,
+  extractRevokedMessageId,
+  extractSelfMessageContent,
   extractWhatsAppContent,
   parseViewOnceMediaHint,
 } from './media.js';
@@ -411,21 +412,34 @@ export class WhatsAppAdapter implements ChannelAdapter {
       if (this.botSentIds.has(messageId)) {
         return; // Echo dari pesan yang dikirim oleh bot sendiri
       }
-      const text = extractTextFromWAMessage(msg);
-      if (!text) return;
+      const selfContent = extractSelfMessageContent(msg);
+      if (!selfContent) return;
 
       const isNoteToSelf = this.ownJids.has(chatId) || this.ownJids.has(cleanRawJid);
       await this.handlers.onSelfMessage?.({
         channel: this.name,
         chatId,
         messageId,
-        text,
+        text: selfContent.text,
+        mediaType: selfContent.mediaType,
         isNoteToSelf,
       });
       return;
     }
 
     if (this.watchJidSet.size > 0 && !this.isWatchedJid(chatId, cleanRawJid)) return;
+
+    const revokedMessageId = extractRevokedMessageId(msg);
+    if (revokedMessageId) {
+      this.incomingRawMessages.delete(revokedMessageId);
+      this.incomingJidByMessageId.delete(revokedMessageId);
+      await this.handlers.onMessageRevoked?.({
+        channel: this.name,
+        chatId,
+        revokedMessageId,
+      });
+      return;
+    }
 
     const isKeyViewOnce =
       Boolean((msg.key as { isViewOnce?: boolean }).isViewOnce) || Boolean(viewOnceHint);

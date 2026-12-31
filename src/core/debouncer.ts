@@ -136,6 +136,28 @@ export class MessageDebouncer {
     this.buffers.delete(chatId);
   }
 
+  /**
+   * Removes a revoked message from a chat's pending debounce buffer.
+   * Cancels the timer and deletes the buffer when it becomes empty.
+   */
+  removeMessage(chatId: string, messageId: string): boolean {
+    const buffer = this.buffers.get(chatId);
+    if (!buffer) return false;
+
+    const nextMessages = buffer.messages.filter((m) => m.messageId !== messageId);
+    if (nextMessages.length === buffer.messages.length) {
+      return false;
+    }
+
+    if (nextMessages.length === 0) {
+      this.cancel(chatId);
+      return true;
+    }
+
+    buffer.messages = nextMessages;
+    return true;
+  }
+
   hasPending(chatId: string): boolean {
     return this.buffers.has(chatId);
   }

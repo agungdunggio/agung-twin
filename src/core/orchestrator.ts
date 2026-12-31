@@ -6,6 +6,7 @@ import type {
   CallEvent,
   ChannelAdapter,
   IncomingMessage,
+  MessageRevokedEvent,
   PresenceEvent,
   SelfMessageEvent,
   ViewOnceMediaKind,
@@ -140,6 +141,7 @@ export class BotOrchestrator {
       onIncomingMessage: (msg) => this.handleIncoming(msg),
       onPresence: (event) => this.handlePresence(event),
       onSelfMessage: (event) => this.handleSelfMessage(event),
+      onMessageRevoked: (event) => this.handleMessageRevoked(event),
       onCall: (event) => this.handleCall(event),
     });
   }
@@ -297,58 +299,125 @@ export class BotOrchestrator {
     this.deps.debouncer.handlePresence(event);
   }
 
-  private async handleSelfMessage(event: SelfMessageEvent): Promise<void> {
-    if (event.isNoteToSelf && event.text.trim().startsWith('!')) {
-      const parts = event.text.trim().split(/\s+/);
-      const cmd = (parts[0] ?? '').toLowerCase();
-      const reply = await this.deps.control.handleCommand(event.text);
+  private async handleMessageRevoked(event: MessageRevokedEvent): Promise<void> {
+    const cfg = this.configByExternalId.get(event.chatId);
+    if (!cfg || !cfg.enabled) return;
 
-      if (cmd === '!pause') {
-        for (const chatId of this.configByExternalId.keys()) {
-          this.bumpGeneration(chatId);
-          this.deps.debouncer.cancel(chatId);
-          this.queuedBatchesByChat.delete(chatId);
-        }
-        if (await this.deps.control.isGlobalPaused()) {
-          this.clearTimers();
+    const removedFromDebouncer = this.deps.debouncer.removeMessage(
+      event.chatId,
+      event.revokedMessageId
+    );
+
+    let removedFromPaused = false;
+    const paused = this.pausedMessagesByChat.get(event.chatId);
+    if (paused) {
+      const nextPaused = paused.filter((m) => m.messageId !== event.revokedMessageId);
+      if (nextPaused.length !== paused.length) {
+        removedFromPaused = true;
+        if (nextPaused.length === 0) {
+          this.clearPauseState(event.chatId);
         } else {
-          const allContacts = await this.deps.repo.listContacts();
-          for (const c of allContacts) {
-            if (
-              c.enabled &&
-              c.pausedUntil &&
-              c.pausedUntil > this.now() &&
-              this.configByExternalId.has(c.externalId)
-            ) {
-              this.schedulePauseExpiry(c.externalId, c.pausedUntil);
-            }
-          }
+          this.pausedMessagesByChat.set(event.chatId, nextPaused);
         }
-      } else if (cmd === '!resume') {
-        if (!parts[1] || parts[1].toLowerCase() === 'all') {
-          this.clearTimers();
+      }
+    }
+
+    let removedFromQueued = false;
+    const queued = this.queuedBatchesByChat.get(event.chatId);
+    if (queued) {
+      const nextQueued = queued.messages.filter((m) => m.messageId !== event.revokedMessageId);
+      if (nextQueued.length !== queued.messages.length) {
+        removedFromQueued = true;
+        if (nextQueued.length === 0) {
+          this.queuedBatchesByChat.delete(event.chatId);
         } else {
-          const allContacts = await this.deps.repo.listContacts();
-          for (const c of allContacts) {
-            if (!c.pausedUntil || c.pausedUntil <= this.now()) {
-              this.clearPauseState(c.externalId);
-            }
-          }
+          queued.messages = nextQueued;
         }
-      } else if (cmd === '!profile') {
+      }
+    }
+
+    if (this.latestIncomingMessageIdByChat.get(event.chatId) === event.revokedMessageId) {
+      this.latestIncomingMessageIdByChat.delete(event.chatId);
+    }
+
+    let removedFromDb = false;
+    const contact = await this.deps.repo.getContactByExternalId(event.chatId);
+    if (contact) {
+      removedFromDb = await this.deps.repo.deleteMessageByExternalId(
+        contact.id,
+        event.revokedMessageId
+      );
+    }
+
+    this.deps.logger.info(
+      {
+        chatId: event.chatId,
+        removedFromDebouncer,
+        removedFromPaused,
+        removedFromQueued,
+        removedFromDb,
+      },
+      'Pesan kontak ditarik (REVOKE), dibersihkan dari buffer dan riwayat'
+    );
+  }
+
+  async executeOwnerCommand(rawText: string): Promise<string> {
+    const parts = rawText.trim().split(/\s+/);
+    const cmd = (parts[0] ?? '').toLowerCase();
+    const reply = await this.deps.control.handleCommand(rawText);
+
+    if (cmd === '!pause') {
+      for (const chatId of this.configByExternalId.keys()) {
+        this.bumpGeneration(chatId);
+        this.deps.debouncer.cancel(chatId);
+        this.queuedBatchesByChat.delete(chatId);
+      }
+      if (await this.deps.control.isGlobalPaused()) {
+        this.clearTimers();
+      } else {
         const allContacts = await this.deps.repo.listContacts();
         for (const c of allContacts) {
-          const existingCfg = this.configByExternalId.get(c.externalId);
-          if (existingCfg) {
-            this.configByExternalId.set(c.externalId, {
-              ...existingCfg,
-              languageStyle: c.languageStyle,
-              closeness: c.closeness,
-            });
+          if (
+            c.enabled &&
+            c.pausedUntil &&
+            c.pausedUntil > this.now() &&
+            this.configByExternalId.has(c.externalId)
+          ) {
+            this.schedulePauseExpiry(c.externalId, c.pausedUntil);
           }
         }
       }
+    } else if (cmd === '!resume') {
+      if (!parts[1] || parts[1].toLowerCase() === 'all') {
+        this.clearTimers();
+      } else {
+        const allContacts = await this.deps.repo.listContacts();
+        for (const c of allContacts) {
+          if (!c.pausedUntil || c.pausedUntil <= this.now()) {
+            this.clearPauseState(c.externalId);
+          }
+        }
+      }
+    } else if (cmd === '!profile') {
+      const allContacts = await this.deps.repo.listContacts();
+      for (const c of allContacts) {
+        const existingCfg = this.configByExternalId.get(c.externalId);
+        if (existingCfg) {
+          this.configByExternalId.set(c.externalId, {
+            ...existingCfg,
+            languageStyle: c.languageStyle,
+            closeness: c.closeness,
+          });
+        }
+      }
+    }
 
+    return reply;
+  }
+
+  private async handleSelfMessage(event: SelfMessageEvent): Promise<void> {
+    if (event.isNoteToSelf && event.text.trim().startsWith('!')) {
+      const reply = await this.executeOwnerCommand(event.text);
       await this.deps.channel.sendOwnerAlert(reply);
       return;
     }
@@ -369,6 +438,7 @@ export class BotOrchestrator {
       contactId: contact.id,
       role: 'owner_manual',
       content: event.text,
+      mediaType: event.mediaType ?? null,
       externalMessageId: event.messageId,
     });
 

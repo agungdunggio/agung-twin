@@ -40,6 +40,9 @@ Send commands in WhatsApp **Message Yourself / Note-to-Self** (chatting with you
 | `!profile` / `!profile <nama/id>` | List all contacts' `languageStyle` & `closeness` or inspect one contact |
 | `!profile <nama/id> closeness <close\|normal\|distant>` | Update a contact's `closeness` live in SQLite (effective immediately without restart) |
 | `!profile <nama/id> style <local\|general\|auto>` | Update a contact's `languageStyle` live in SQLite (effective immediately without restart) |
+| `!memories [nama/id]` | List memory counts per contact or inspect up to 50 stored memories with their IDs |
+| `!remember <nama/id> <fakta>` | Add a manual memory fact for a contact (case-insensitive deduplication, max 300 chars) |
+| `!forget <nama/id> <id\|all>` | Delete a single memory by ID (`3` or `#3`) or clear all memories for a contact |
 | `!pause` | Pause all auto-replies globally |
 | `!pause 60` | Pause all contacts for 60 minutes |
 | `!pause target-1 30` | Pause a specific contact (by `id`, `displayName`, or `externalId`) for 30 minutes |
@@ -47,9 +50,10 @@ Send commands in WhatsApp **Message Yourself / Note-to-Self** (chatting with you
 | `!resume target-1` | Resume a specific contact |
 | `!help` | Display command reference |
 
-### Owner Alert Routing (Telegram + Note-to-Self)
+### Owner Alert Routing & 2-Way Telegram Commands
 - If `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are configured, escalation alerts (incoming calls, View Once media, AI `escalate` / `reply_and_escalate`, and AI quota/all-fallback-failed alerts with a 60-minute cooldown) are sent to **both** Telegram and WhatsApp Note-to-Self.
-- Note-to-Self command replies (`!status`, `!mode`, `!profile`, `!pause`, `!resume`, `!help`) always stay in WhatsApp Note-to-Self only.
+- When `TELEGRAM_COMMANDS_ENABLED=true` (default), remote commands (`!status`, `!mode`, `!profile`, `!memories`, `!remember`, `!forget`, `!pause`, `!resume`, `!help`, and `/` aliases such as `/start`, `/status`) are also accepted from Telegram, strictly restricted to `TELEGRAM_CHAT_ID` (`from.is_bot === false`). Unauthorized messages are dropped (logged only as `{ authorized: false }` without message text or chat IDs).
+- WhatsApp Note-to-Self command replies remain in WhatsApp Note-to-Self; Telegram command replies are sent back to `TELEGRAM_CHAT_ID`.
 
 ### Automatic Manual Takeover
 Whenever you reply manually from your phone to a whitelisted contact:

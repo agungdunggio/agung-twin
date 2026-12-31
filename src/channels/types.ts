@@ -49,13 +49,21 @@ export interface SelfMessageEvent {
   chatId: string;
   messageId: string;
   text: string;
+  mediaType?: 'image' | 'audio' | 'sticker' | 'video';
   isNoteToSelf: boolean;
+}
+
+export interface MessageRevokedEvent {
+  channel: string;
+  chatId: string;
+  revokedMessageId: string;
 }
 
 export interface ChannelHandlers {
   onIncomingMessage?: (msg: IncomingMessage) => void | Promise<void>;
   onPresence?: (event: PresenceEvent) => void | Promise<void>;
   onSelfMessage?: (event: SelfMessageEvent) => void | Promise<void>;
+  onMessageRevoked?: (event: MessageRevokedEvent) => void | Promise<void>;
   onCall?: (event: CallEvent) => void | Promise<void>;
 }
 

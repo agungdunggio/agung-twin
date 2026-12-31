@@ -2,7 +2,7 @@ import {
   contactClosenessSchema,
   contactLanguageStyleSchema,
 } from '../config/contacts.js';
-import type { BotRepository } from '../db/repository.js';
+import { MAX_MEMORY_FACT_LENGTH, type BotRepository } from '../db/repository.js';
 import type { ContactRow } from '../db/schema.js';
 import {
   getResponseModePreset,
@@ -86,6 +86,9 @@ export class ControlService {
         '• `!status` — cek status bot, mode respon & daftar kontak',
         '• `!mode [fast|normal|slow]` — cek atau ubah kecepatan respon live',
         '• `!profile <nama/id> [closeness|style <nilai>]` — cek atau ubah languageStyle & closeness kontak live',
+        '• `!memories [nama/id]` — lihat daftar memori tersimpan per kontak',
+        '• `!remember <nama/id> <fakta>` — tambah memori manual untuk kontak',
+        '• `!forget <nama/id> <id|all>` — hapus 1 memori (ID) atau semua memori kontak',
         '• `!pause [menit]` — pause semua auto-reply (atau `!pause <nama/id> [menit]`)',
         '• `!resume` — aktifkan lagi semua (atau `!resume <nama/id>`)',
         '• `!help` — tampilkan bantuan ini',
@@ -123,6 +126,18 @@ export class ControlService {
 
     if (cmd === '!profile') {
       return this.handleProfileCommand(parts.slice(1), now);
+    }
+
+    if (cmd === '!memories') {
+      return this.handleMemoriesCommand(parts.slice(1));
+    }
+
+    if (cmd === '!remember') {
+      return this.handleRememberCommand(parts.slice(1), now);
+    }
+
+    if (cmd === '!forget') {
+      return this.handleForgetCommand(parts.slice(1));
     }
 
     if (cmd === '!pause') {
@@ -247,6 +262,121 @@ export class ControlService {
     }
 
     return `Kontak "${fullQuery}" tidak ditemukan.`;
+  }
+
+  private async handleMemoriesCommand(args: string[]): Promise<string> {
+    if (args.length === 0) {
+      const allContacts = await this.repo.listContacts();
+      const lines = [`*Memori Kontak (${allContacts.length}):*`];
+      for (const c of allContacts) {
+        const mems = await this.repo.getMemories(c.id);
+        lines.push(`• ${c.displayName} (${c.id}): ${mems.length} memori`);
+      }
+      lines.push('');
+      lines.push('Cara pakai:');
+      lines.push('• `!memories <nama/id>` — lihat detail memori beserta ID');
+      lines.push('• `!remember <nama/id> <fakta>` — tambah memori manual');
+      lines.push('• `!forget <nama/id> <id|all>` — hapus 1 atau semua memori');
+      return lines.join('\n');
+    }
+
+    const query = args.join(' ');
+    const contact = await this.findContact(query.toLowerCase());
+    if (!contact) {
+      return `Kontak "${query}" tidak ditemukan.`;
+    }
+
+    const mems = await this.repo.getMemories(contact.id);
+    if (mems.length === 0) {
+      return `Belum ada memori tersimpan untuk *${contact.displayName}* (${contact.id}).`;
+    }
+
+    const lines = [
+      `*Memori ${contact.displayName}* (${contact.id}) — ${mems.length} item:`,
+      ...mems.map((m) => `• #${m.id} [${m.source}] ${m.fact}`),
+      '',
+      `Hapus: \`!forget ${contact.id} <id>\` atau \`!forget ${contact.id} all\``,
+    ];
+    return lines.join('\n');
+  }
+
+  private async handleRememberCommand(args: string[], now: number): Promise<string> {
+    if (args.length < 2) {
+      return 'Format: `!remember <nama/id> <fakta>`';
+    }
+
+    const allContacts = await this.repo.listContacts();
+    let contact: ContactRow | undefined;
+    let factStartIndex = 1;
+
+    // Prefer longest exact id/displayName prefix (supports multi-word contact names)
+    for (let end = args.length - 1; end >= 1; end -= 1) {
+      const candidate = args.slice(0, end).join(' ').toLowerCase();
+      const exact =
+        allContacts.find((c) => c.id.toLowerCase() === candidate) ??
+        allContacts.find((c) => c.displayName.toLowerCase() === candidate);
+      if (exact) {
+        contact = exact;
+        factStartIndex = end;
+        break;
+      }
+    }
+
+    if (!contact) {
+      contact = await this.findContact(args[0]!.toLowerCase());
+      factStartIndex = 1;
+    }
+
+    if (!contact) {
+      return `Kontak "${args[0]}" tidak ditemukan.`;
+    }
+
+    const fact = args.slice(factStartIndex).join(' ').trim();
+    if (!fact) {
+      return 'Fakta memori tidak boleh kosong. Format: `!remember <nama/id> <fakta>`';
+    }
+    if (fact.length > MAX_MEMORY_FACT_LENGTH) {
+      return `Fakta memori terlalu panjang (${fact.length} karakter). Maksimal ${MAX_MEMORY_FACT_LENGTH} karakter.`;
+    }
+
+    const inserted = await this.repo.addMemories(contact.id, [fact], 'manual', now);
+    if (inserted === 0) {
+      return `Memori tersebut sudah ada untuk *${contact.displayName}* (${contact.id}).`;
+    }
+    return `Memori disimpan untuk *${contact.displayName}* (${contact.id}): "${fact}"`;
+  }
+
+  private async handleForgetCommand(args: string[]): Promise<string> {
+    if (args.length < 2) {
+      return 'Format: `!forget <nama/id> <id|all>`';
+    }
+
+    const targetToken = args[args.length - 1]!.trim();
+    const contactQuery = args.slice(0, -1).join(' ');
+    const contact = await this.findContact(contactQuery.toLowerCase());
+    if (!contact) {
+      return `Kontak "${contactQuery}" tidak ditemukan.`;
+    }
+
+    if (targetToken.toLowerCase() === 'all') {
+      const count = await this.repo.clearMemories(contact.id);
+      return `Dihapus ${count} memori untuk *${contact.displayName}* (${contact.id}).`;
+    }
+
+    const match = /^#?([1-9]\d*)$/.exec(targetToken);
+    if (!match) {
+      return `ID memori "${targetToken}" tidak valid. Gunakan angka ID (contoh: \`!forget ${contact.id} 3\`) atau \`all\`.`;
+    }
+
+    const memoryId = Number(match[1]);
+    if (!Number.isSafeInteger(memoryId)) {
+      return `ID memori "${targetToken}" tidak valid. Gunakan angka ID (contoh: \`!forget ${contact.id} 3\`) atau \`all\`.`;
+    }
+    const deleted = await this.repo.deleteMemory(contact.id, memoryId);
+    if (!deleted) {
+      return `Memori #${memoryId} tidak ditemukan untuk *${contact.displayName}* (${contact.id}).`;
+    }
+    return `Memori #${memoryId} dihapus untuk *${contact.displayName}* (${contact.id}).`;
   }
 
   private async handlePauseCommand(args: string[], now: number): Promise<string> {

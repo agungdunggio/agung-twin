@@ -55,7 +55,7 @@ Every change to message routing, takeover/pause logic, batching, media handling,
 - SQLite initializes with `PRAGMA foreign_keys = ON` (`src/db/index.ts`).
 - Contact JIDs normalize device suffixes via `stripDeviceSuffix` (`src/channels/whatsapp/jid.ts`) and preserve LID ↔ PN mappings in bounded caches.
 - Memories are deduplicated case-insensitively before insertion.
-- Live `!profile` updates persist to SQLite via `BotRepository.updateContactProfile` and immediately sync `languageStyle` and `closeness` back into `BotOrchestrator`'s in-memory `configByExternalId`.
+- Live `!profile` updates persist to SQLite via `BotRepository.updateContactProfile` (with per-field override markers in `bot_state`), survive restarts across `upsertContact`, and immediately sync `languageStyle` and `closeness` back into `BotOrchestrator`'s in-memory `configByExternalId` (and hydrate via `syncContactsOnStartup` on startup).
 
 ---
 

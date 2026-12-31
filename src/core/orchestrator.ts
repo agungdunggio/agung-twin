@@ -369,6 +369,7 @@ export class BotOrchestrator {
       contactId: contact.id,
       role: 'owner_manual',
       content: event.text,
+      mediaType: event.mediaType ?? null,
       externalMessageId: event.messageId,
     });
 

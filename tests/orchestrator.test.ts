@@ -590,4 +590,34 @@ describe('BotOrchestrator post-pause catch-up', () => {
     expect(notifierAlerts).toHaveLength(2);
     expect(notifierAlerts[1]).toContain('Rina');
   });
+
+  it('triggers manual takeover and persists mediaType for media-only SelfMessageEvent', async () => {
+    await handlers.onIncomingMessage?.(makeIncoming('u1', 'halo bro', CHAT_A));
+    expect(debouncer.hasPending(CHAT_A)).toBe(true);
+
+    await handlers.onSelfMessage?.({
+      channel: 'whatsapp',
+      chatId: CHAT_A,
+      messageId: 'self-img-1',
+      text: '[foto]',
+      mediaType: 'image',
+      isNoteToSelf: false,
+    });
+
+    expect(debouncer.hasPending(CHAT_A)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(generateReplyMock).not.toHaveBeenCalled();
+
+    const contact = (await repo.getContactByExternalId(CHAT_A))!;
+    expect(contact.pausedUntil).toBeGreaterThan(Date.now());
+
+    const history = await repo.getRecentMessages(contact.id, 10);
+    const manualMsg = history.find((m) => m.externalMessageId === 'self-img-1');
+    expect(manualMsg).toMatchObject({
+      role: 'owner_manual',
+      content: '[foto]',
+      mediaType: 'image',
+    });
+  });
 });

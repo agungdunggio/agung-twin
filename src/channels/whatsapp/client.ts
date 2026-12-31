@@ -21,7 +21,7 @@ import type {
 } from '../types.js';
 import { isLidJid, resolveCanonicalJid, setBoundedCacheEntry, stripDeviceSuffix } from './jid.js';
 import {
-  extractTextFromWAMessage,
+  extractSelfMessageContent,
   extractWhatsAppContent,
   parseViewOnceMediaHint,
 } from './media.js';
@@ -411,15 +411,16 @@ export class WhatsAppAdapter implements ChannelAdapter {
       if (this.botSentIds.has(messageId)) {
         return; // Echo dari pesan yang dikirim oleh bot sendiri
       }
-      const text = extractTextFromWAMessage(msg);
-      if (!text) return;
+      const selfContent = extractSelfMessageContent(msg);
+      if (!selfContent) return;
 
       const isNoteToSelf = this.ownJids.has(chatId) || this.ownJids.has(cleanRawJid);
       await this.handlers.onSelfMessage?.({
         channel: this.name,
         chatId,
         messageId,
-        text,
+        text: selfContent.text,
+        mediaType: selfContent.mediaType,
         isNoteToSelf,
       });
       return;

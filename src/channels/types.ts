@@ -49,6 +49,7 @@ export interface SelfMessageEvent {
   chatId: string;
   messageId: string;
   text: string;
+  mediaType?: 'image' | 'audio' | 'sticker' | 'video';
   isNoteToSelf: boolean;
 }
 

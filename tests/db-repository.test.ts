@@ -325,4 +325,47 @@ describe('BotRepository', () => {
       updatedAt: 3000,
     });
   });
+
+  it('supports memory insert count, contact-scoped deleteMemory, and clearMemories', async () => {
+    await repo.upsertContact({
+      id: 'mem-a',
+      channel: 'whatsapp',
+      externalId: '628771@s.whatsapp.net',
+      displayName: 'A',
+      relationship: 'teman',
+      styleNotes: '',
+      languageStyle: 'auto',
+      closeness: 'normal',
+      enabled: true,
+    });
+    await repo.upsertContact({
+      id: 'mem-b',
+      channel: 'whatsapp',
+      externalId: '628772@s.whatsapp.net',
+      displayName: 'B',
+      relationship: 'teman',
+      styleNotes: '',
+      languageStyle: 'auto',
+      closeness: 'normal',
+      enabled: true,
+    });
+
+    expect(await repo.addMemories('mem-a', ['Suka teh', 'suka teh', 'Punya kucing'], 'manual')).toBe(2);
+    expect(await repo.addMemories('mem-a', ['SUKA TEH'], 'manual')).toBe(0);
+    expect(await repo.addMemories('mem-b', ['Kerja di Jakarta'], 'manual')).toBe(1);
+
+    const aMems = await repo.getMemories('mem-a');
+    expect(aMems).toHaveLength(2);
+    const firstId = aMems[0]!.id;
+
+    // Cross-contact delete must fail
+    expect(await repo.deleteMemory('mem-b', firstId)).toBe(false);
+    expect(await repo.deleteMemory('mem-a', firstId)).toBe(true);
+    expect(await repo.getMemories('mem-a')).toHaveLength(1);
+
+    // Clear only affects target contact
+    expect(await repo.clearMemories('mem-a')).toBe(1);
+    expect(await repo.getMemories('mem-a')).toHaveLength(0);
+    expect(await repo.getMemories('mem-b')).toHaveLength(1);
+  });
 });

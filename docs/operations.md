@@ -40,6 +40,9 @@ Send commands in WhatsApp **Message Yourself / Note-to-Self** (chatting with you
 | `!profile` / `!profile <nama/id>` | List all contacts' `languageStyle` & `closeness` or inspect one contact |
 | `!profile <nama/id> closeness <close\|normal\|distant>` | Update a contact's `closeness` live in SQLite (effective immediately without restart) |
 | `!profile <nama/id> style <local\|general\|auto>` | Update a contact's `languageStyle` live in SQLite (effective immediately without restart) |
+| `!memories [nama/id]` | List memory counts per contact or inspect up to 50 stored memories with their IDs |
+| `!remember <nama/id> <fakta>` | Add a manual memory fact for a contact (case-insensitive deduplication, max 300 chars) |
+| `!forget <nama/id> <id\|all>` | Delete a single memory by ID (`3` or `#3`) or clear all memories for a contact |
 | `!pause` | Pause all auto-replies globally |
 | `!pause 60` | Pause all contacts for 60 minutes |
 | `!pause target-1 30` | Pause a specific contact (by `id`, `displayName`, or `externalId`) for 30 minutes |

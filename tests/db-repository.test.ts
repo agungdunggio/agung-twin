@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createClient } from '@libsql/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDatabase, type DatabaseHandle } from '../src/db/index.js';
-import { BotRepository } from '../src/db/repository.js';
+import { BotRepository, syncContactsOnStartup } from '../src/db/repository.js';
 
 describe('BotRepository', () => {
   let dbHandle: DatabaseHandle;
@@ -286,5 +286,43 @@ describe('BotRepository', () => {
 
     const missing = await repo.updateContactProfile('unknown-id', { closeness: 'distant' }, 4000);
     expect(missing).toBeUndefined();
+    expect(await repo.getBotState('profile_override:unknown-id:closeness')).toBeUndefined();
+  });
+
+  it('preserves live !profile overrides across upsertContact and hydrates via syncContactsOnStartup', async () => {
+    const baseConfig = {
+      id: 'target-live',
+      channel: 'whatsapp' as const,
+      externalId: '628666@s.whatsapp.net',
+      displayName: 'Dina',
+      relationship: 'teman',
+      styleNotes: 'santai',
+      languageStyle: 'auto' as const,
+      closeness: 'normal' as const,
+      enabled: true,
+    };
+
+    await repo.upsertContact(baseConfig, 1000);
+    await repo.updateContactProfile('target-live', { closeness: 'close' }, 2000);
+
+    // Config file changes languageStyle (not overridden) while closeness stays overridden
+    const hydrated = await syncContactsOnStartup(
+      repo,
+      [{ ...baseConfig, languageStyle: 'local', closeness: 'distant' }],
+      3000
+    );
+
+    expect(hydrated[0]).toMatchObject({
+      id: 'target-live',
+      languageStyle: 'local',
+      closeness: 'close',
+    });
+
+    const row = await repo.getContactById('target-live');
+    expect(row).toMatchObject({
+      languageStyle: 'local',
+      closeness: 'close',
+      updatedAt: 3000,
+    });
   });
 });

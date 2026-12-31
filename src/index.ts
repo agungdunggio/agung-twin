@@ -9,7 +9,7 @@ import { MessageDebouncer } from './core/debouncer.js';
 import { HumanReplySender } from './core/human-sender.js';
 import { BotOrchestrator } from './core/orchestrator.js';
 import { createDatabase } from './db/index.js';
-import { BotRepository } from './db/repository.js';
+import { BotRepository, syncContactsOnStartup } from './db/repository.js';
 import {
   CompositeOwnerAlertNotifier,
   TelegramAlertNotifier,
@@ -24,9 +24,7 @@ async function main(): Promise<void> {
   const dbHandle = await createDatabase(env.DATABASE_URL);
   const repo = new BotRepository(dbHandle.db);
 
-  for (const cfg of contactConfigs) {
-    await repo.upsertContact(cfg);
-  }
+  const hydratedContactConfigs = await syncContactsOnStartup(repo, contactConfigs);
 
   const ai = new GeminiProvider({
     apiKey: env.GEMINI_API_KEY!,
@@ -92,7 +90,7 @@ async function main(): Promise<void> {
     control,
     debouncer,
     humanSender,
-    contactConfigs,
+    contactConfigs: hydratedContactConfigs,
     alertNotifier,
   });
 

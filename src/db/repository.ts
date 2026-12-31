@@ -11,12 +11,38 @@ import {
   type MessageRow,
 } from './schema.js';
 
+function profileOverrideKey(contactId: string, field: 'language_style' | 'closeness'): string {
+  return `profile_override:${contactId}:${field}`;
+}
+
+export async function syncContactsOnStartup(
+  repo: BotRepository,
+  configs: ContactConfig[],
+  now = Date.now()
+): Promise<ContactConfig[]> {
+  const hydrated: ContactConfig[] = [];
+  for (const cfg of configs) {
+    const row = await repo.upsertContact(cfg, now);
+    hydrated.push({
+      ...cfg,
+      languageStyle: row.languageStyle,
+      closeness: row.closeness,
+    });
+  }
+  return hydrated;
+}
+
 export class BotRepository {
   constructor(private readonly db: AppDatabase) {}
 
   async upsertContact(config: ContactConfig, now = Date.now()): Promise<ContactRow> {
     const existing = await this.getContactById(config.id);
     if (existing) {
+      const [styleOverride, closenessOverride] = await Promise.all([
+        this.getBotState(profileOverrideKey(config.id, 'language_style')),
+        this.getBotState(profileOverrideKey(config.id, 'closeness')),
+      ]);
+
       await this.db
         .update(contacts)
         .set({
@@ -25,8 +51,10 @@ export class BotRepository {
           displayName: config.displayName,
           relationship: config.relationship,
           styleNotes: config.styleNotes,
-          languageStyle: config.languageStyle ?? 'auto',
-          closeness: config.closeness ?? 'normal',
+          languageStyle:
+            styleOverride === 'true' ? existing.languageStyle : (config.languageStyle ?? 'auto'),
+          closeness:
+            closenessOverride === 'true' ? existing.closeness : (config.closeness ?? 'normal'),
           enabled: config.enabled,
           updatedAt: now,
         })
@@ -86,6 +114,9 @@ export class BotRepository {
     },
     now = Date.now()
   ): Promise<ContactRow | undefined> {
+    const existing = await this.getContactById(contactId);
+    if (!existing) return undefined;
+
     const payload: {
       updatedAt: number;
       languageStyle?: ContactRow['languageStyle'];
@@ -102,6 +133,12 @@ export class BotRepository {
     }
 
     await this.db.update(contacts).set(payload).where(eq(contacts.id, contactId));
+    if (updates.languageStyle !== undefined) {
+      await this.setBotState(profileOverrideKey(contactId, 'language_style'), 'true', now);
+    }
+    if (updates.closeness !== undefined) {
+      await this.setBotState(profileOverrideKey(contactId, 'closeness'), 'true', now);
+    }
     return this.getContactById(contactId);
   }
 

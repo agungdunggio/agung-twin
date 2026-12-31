@@ -16,6 +16,12 @@ vars == <<nextId, buffer, queued, activeBatch, activeCount, revokedBeforeActive,
 
 MsgIds == 1..MaxMsgId
 
+\* Mirrors boundBatchMessages (keeps the MaxBatch newest/highest message IDs)
+TrimToMaxBatch(S) ==
+  IF Cardinality(S) <= MaxBatch
+  THEN S
+  ELSE { x \in S : Cardinality({ y \in S : y > x }) < MaxBatch }
+
 TypeOK ==
   /\ nextId \in 1..(MaxMsgId + 1)
   /\ buffer \subseteq MsgIds
@@ -25,10 +31,18 @@ TypeOK ==
   /\ revokedBeforeActive \subseteq MsgIds
   /\ repliedIds \subseteq MsgIds
 
+Init ==
+  /\ nextId = 1
+  /\ buffer = {}
+  /\ queued = {}
+  /\ activeBatch = {}
+  /\ activeCount = 0
+  /\ revokedBeforeActive = {}
+  /\ repliedIds = {}
+
 EnqueueMsg ==
   /\ nextId <= MaxMsgId
-  /\ Cardinality(buffer) < MaxBatch
-  /\ buffer' = buffer \cup {nextId}
+  /\ buffer' = TrimToMaxBatch(buffer \cup {nextId})
   /\ nextId' = nextId + 1
   /\ UNCHANGED <<queued, activeBatch, activeCount, revokedBeforeActive, repliedIds>>
 
@@ -50,8 +64,7 @@ FlushToActive ==
 FlushToQueued ==
   /\ buffer # {}
   /\ activeCount = 1
-  /\ Cardinality(queued \cup buffer) <= MaxBatch
-  /\ queued' = queued \cup buffer
+  /\ queued' = TrimToMaxBatch(queued \cup buffer)
   /\ buffer' = {}
   /\ UNCHANGED <<nextId, activeBatch, activeCount, revokedBeforeActive, repliedIds>>
 
@@ -67,23 +80,23 @@ FinishActive ==
           /\ activeCount' = 0
   /\ UNCHANGED <<nextId, buffer, revokedBeforeActive>>
 
+\* Bounded termination stutter once all MaxMsgId messages have been processed
+Done ==
+  /\ nextId > MaxMsgId
+  /\ buffer = {}
+  /\ queued = {}
+  /\ activeCount = 0
+  /\ UNCHANGED vars
+
 Next ==
   \/ EnqueueMsg
   \/ RevokeMsg
   \/ FlushToActive
   \/ FlushToQueued
   \/ FinishActive
+  \/ Done
 
 Spec == Init /\ [][Next]_vars
-
-Init ==
-  /\ nextId = 1
-  /\ buffer = {}
-  /\ queued = {}
-  /\ activeBatch = {}
-  /\ activeCount = 0
-  /\ revokedBeforeActive = {}
-  /\ repliedIds = {}
 
 AtMostOneActiveBatch ==
   activeCount <= 1

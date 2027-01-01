@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Added
+- Zero-dependency 100% free (`$0` / no credit card required) text-only AI fallback chain (`Gemini → Groq Free Tier → OpenRouter :free`) via `OpenAICompatibleProvider`, `FallbackAIProvider`, and `createAIProvider` (#64, #65).
+- Optional `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODELS`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and `OPENROUTER_FALLBACK_MODELS` env configuration, `LOGGER_REDACT_PATHS` secret redaction, bounded HTTP error body reading, media-batch skip safeguard, safety-block non-bypass, documentation, and unit tests (#64, #65).
+
+### Fixed
+- Retry transient network errors (`fetch failed`, `ECONNRESET`, `ETIMEDOUT`, `EAI_AGAIN`, `socket hang up`) in `GeminiProvider` and surface `providerFailure` so fallback providers can take over (#64, #65).
+
 ## [0.5.0] - 2026-12-31
 
 ### Added

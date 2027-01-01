@@ -671,7 +671,7 @@ export class BotOrchestrator {
         this.lastAiFailureAlertAt = nowMs;
         const title =
           decision.providerFailure.kind === 'quota_exhausted'
-            ? '🚨 *AI Quota Habis (Gemini)*'
+            ? '🚨 *AI Quota Habis*'
             : '🚨 *AI Gangguan / Semua Model Gagal*';
         const statusLine =
           decision.providerFailure.statusCode !== undefined

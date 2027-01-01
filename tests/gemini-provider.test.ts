@@ -464,4 +464,27 @@ describe('GeminiProvider', () => {
         'Semua model Gemini gagal/tidak tersedia (gemini-3-flash-preview, gemini-3.1-flash-lite).',
     });
   });
+
+  it('retries transient fetch failed network errors and surfaces providerFailure', async () => {
+    mockGenerateContent.mockRejectedValue(new Error('TypeError: fetch failed'));
+
+    const provider = new GeminiProvider({
+      apiKey: 'test-key',
+      model: 'gemini-3-flash-preview',
+      fallbackModels: ['gemini-3.1-flash-lite'],
+      retryDelayMs: 0,
+      logger: pino({ level: 'silent' }),
+    });
+
+    const decision = await provider.generateReply(sampleInput);
+
+    expect(mockGenerateContent).toHaveBeenCalledTimes(4);
+    expect(decision.action).toBe('escalate');
+    expect(decision.providerFailure).toEqual({
+      kind: 'all_models_failed',
+      modelsTried: ['gemini-3-flash-preview', 'gemini-3.1-flash-lite'],
+      summary:
+        'Semua model Gemini gagal/tidak tersedia (gemini-3-flash-preview, gemini-3.1-flash-lite).',
+    });
+  });
 });

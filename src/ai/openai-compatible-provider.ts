@@ -106,6 +106,34 @@ function isIgnoreDecision(): ReplyDecision {
   };
 }
 
+async function readBoundedText(response: Response, maxBytes = 8192): Promise<string> {
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let totalBytes = 0;
+    let text = '';
+    try {
+      while (totalBytes < maxBytes) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          const remaining = maxBytes - totalBytes;
+          const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+          totalBytes += slice.byteLength;
+          text += decoder.decode(slice, { stream: totalBytes < maxBytes });
+        }
+      }
+      if (totalBytes >= maxBytes) {
+        await reader.cancel().catch(() => {});
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return text + decoder.decode();
+  }
+  return (await response.text()).slice(0, maxBytes);
+}
+
 interface ChatCompletionsChoice {
   finish_reason?: string | null;
   message?: {
@@ -239,7 +267,7 @@ export class OpenAICompatibleProvider implements AIProvider {
         if (!response.ok) {
           let rawBody = '';
           try {
-            rawBody = await response.text();
+            rawBody = await readBoundedText(response);
           } catch {
             rawBody = '';
           } finally {
@@ -313,13 +341,10 @@ export class OpenAICompatibleProvider implements AIProvider {
           break;
         }
 
-        let bodyJson: ChatCompletionsResponse;
+        let bodyJson: unknown;
         try {
-          bodyJson = (await response.json()) as ChatCompletionsResponse;
+          bodyJson = await response.json();
         } catch (err) {
-          clearTimeout(timeoutTimer);
-          input.signal?.removeEventListener('abort', onExternalAbort);
-
           if (input.signal?.aborted) {
             return isIgnoreDecision();
           }
@@ -338,7 +363,14 @@ export class OpenAICompatibleProvider implements AIProvider {
           input.signal?.removeEventListener('abort', onExternalAbort);
         }
 
-        const choice = bodyJson.choices?.[0];
+        if (input.signal?.aborted) {
+          return isIgnoreDecision();
+        }
+
+        const choice =
+          bodyJson && typeof bodyJson === 'object'
+            ? (bodyJson as ChatCompletionsResponse).choices?.[0]
+            : undefined;
         if (choice?.finish_reason === 'content_filter') {
           this.options.logger.warn(
             { provider: this.options.providerName, model, finishReason: choice.finish_reason },

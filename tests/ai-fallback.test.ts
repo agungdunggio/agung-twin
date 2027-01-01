@@ -401,6 +401,146 @@ describe('OpenAICompatibleProvider', () => {
     });
     expect(inFlightDecision.action).toBe('ignore');
   });
+
+  it('aborts hanging fetch on requestTimeoutMs and falls back cleanly', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(init.signal?.reason ?? new Error('aborted')),
+              { once: true }
+            );
+          })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: '{"action":"reply","bubbles":["timeout ok"],"newMemories":[]}' },
+            },
+          ],
+        })
+      );
+
+    const provider = new OpenAICompatibleProvider({
+      providerName: 'groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: 'gsk-secret',
+      model: 'model-slow',
+      fallbackModels: ['model-fast'],
+      maxAttemptsPerModel: 1,
+      requestTimeoutMs: 25,
+      retryDelayMs: 0,
+      fetchImpl,
+      logger: silentLogger,
+    });
+
+    const decision = await provider.generateReply(baseInput);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(decision.action).toBe('reply');
+    expect(decision.bubbles).toEqual(['timeout ok']);
+  });
+
+  it('falls back cleanly when HTTP 200 returns null or malformed JSON body', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('null', { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(
+        new Response('{not-json', { status: 200, headers: { 'Content-Type': 'application/json' } })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: '{"action":"reply","bubbles":["recovered"],"newMemories":[]}' },
+            },
+          ],
+        })
+      );
+
+    const provider = new OpenAICompatibleProvider({
+      providerName: 'groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: 'gsk-secret',
+      model: 'model-1',
+      fallbackModels: ['model-2', 'model-3'],
+      maxAttemptsPerModel: 1,
+      retryDelayMs: 0,
+      fetchImpl,
+      logger: silentLogger,
+    });
+
+    const decision = await provider.generateReply(baseInput);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(decision.action).toBe('reply');
+    expect(decision.bubbles).toEqual(['recovered']);
+  });
+
+  it('parses array-form message.content parts', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      jsonResponse({
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: {
+              content: [
+                { type: 'text', text: '{"action":"reply",' },
+                { type: 'text', text: '"bubbles":["ok"],"newMemories":[]}' },
+              ],
+            },
+          },
+        ],
+      })
+    );
+
+    const provider = new OpenAICompatibleProvider({
+      providerName: 'openrouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      apiKey: 'sk-or-secret',
+      model: 'openrouter/free',
+      retryDelayMs: 0,
+      fetchImpl,
+      logger: silentLogger,
+    });
+
+    const decision = await provider.generateReply(baseInput);
+    expect(decision).toEqual({
+      action: 'reply',
+      bubbles: ['ok'],
+      escalationReason: undefined,
+      newMemories: [],
+    });
+  });
+
+  it('deduplicates repeated model IDs across model and fallbackModels', async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response('unavailable', { status: 503 }));
+
+    const provider = new OpenAICompatibleProvider({
+      providerName: 'groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: 'gsk-secret',
+      model: 'llama-3.3-70b-versatile',
+      fallbackModels: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', ' llama-3.1-8b-instant '],
+      maxAttemptsPerModel: 1,
+      retryDelayMs: 0,
+      fetchImpl,
+      logger: silentLogger,
+    });
+
+    const decision = await provider.generateReply(baseInput);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(decision.providerFailure?.modelsTried).toEqual([
+      'llama-3.3-70b-versatile',
+      'llama-3.1-8b-instant',
+    ]);
+  });
 });
 
 describe('FallbackAIProvider', () => {

@@ -31,6 +31,17 @@ const optionalNonEmptyString = z.preprocess(
   z.string().min(1).optional()
 );
 
+const optionalDefaultString = (defaultValue: string) =>
+  z.preprocess(
+    (v) => {
+      if (v === undefined) return undefined;
+      if (typeof v !== 'string') return v;
+      const trimmed = v.trim();
+      return trimmed === '' ? undefined : trimmed;
+    },
+    z.string().min(1).default(defaultValue)
+  );
+
 const baseEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -43,6 +54,14 @@ const baseEnvSchema = z.object({
     (v) => (v === '' || v === undefined ? undefined : v),
     geminiSafetyThresholdSchema.default('OFF')
   ),
+
+  GROQ_API_KEY: optionalNonEmptyString,
+  GROQ_MODEL: optionalDefaultString('llama-3.3-70b-versatile'),
+  GROQ_FALLBACK_MODELS: z.string().default('llama-3.1-8b-instant'),
+
+  OPENROUTER_API_KEY: optionalNonEmptyString,
+  OPENROUTER_MODEL: optionalDefaultString('openrouter/free'),
+  OPENROUTER_FALLBACK_MODELS: z.string().default(''),
 
   DATABASE_URL: z.string().min(1).default('file:./data/agung-twin.db'),
 

@@ -54,7 +54,9 @@ function isTransientError(err: unknown): boolean {
     return true;
   }
   const message = err instanceof Error ? err.message : String(err ?? '');
-  return /\b(429|503|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand)\b/i.test(message);
+  return /\b(429|503|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up)\b/i.test(
+    message
+  );
 }
 
 function isModelNotFoundError(err: unknown): boolean {

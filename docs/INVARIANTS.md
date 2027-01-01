@@ -34,7 +34,8 @@ Every change to message routing, takeover/pause logic, batching, media handling,
 - View Once ("sekali lihat") media — including `viewOnceMessage`, `viewOnceMessageV2`, `viewOnceMessageV2Extension`, `ptvMessage`, inner `viewOnce` flags, and Linked Device unavailable payloads (`<unavailable type="*view_once*"/>` / `msg.key.isViewOnce` with missing `msg.message`) — triggers an owner escalation alert without downloading media or sending an auto-reply.
 - Duplicate View Once notifications are suppressed via the bounded `handledViewOnceIds` cache (`MAX_TRACKED_SENT_IDS = 500`).
 - Incoming calls, `escalate` / `reply_and_escalate` AI decisions, and provider outages alert the owner via `alertNotifier` (if configured) or WhatsApp Note-to-Self.
-- Persistent Gemini quota/outage alerts are rate-limited by `DEFAULT_AI_FAILURE_ALERT_COOLDOWN_MS` (60 minutes) to prevent alert spam.
+- Persistent AI quota/outage alerts (across primary and fallback providers) are rate-limited by `DEFAULT_AI_FAILURE_ALERT_COOLDOWN_MS` (60 minutes) to prevent alert spam.
+- Optional text-only fallback providers (`groq`, `openrouter`) are skipped whenever a batch contains media attachments, and safety/content blocks (`SAFETY` / `content_filter`) never bypass to another provider.
 
 ### I5 — Bounded In-Memory Caches & Path Containment
 - All per-adapter tracking caches use FIFO eviction at `500` entries by default:
@@ -48,7 +49,7 @@ Every change to message routing, takeover/pause logic, batching, media handling,
 
 ### I6 — Privacy, Secret Redaction & Untrusted Prompt Framing
 - Runtime secrets and private data (`.env`, `config/contacts.json`, `config/persona.md`, `data/`, `docs-dev/`) are gitignored and never committed.
-- Pino logger (`src/config/logger.ts`) redacts `LOGGER_REDACT_PATHS`: `apiKey`, `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `botToken`, `TELEGRAM_CHAT_ID`, `headers.authorization`, `text`, `chatId`, and `ownJids` (plus nested `*.` variants for secret keys).
+- Pino logger (`src/config/logger.ts`) redacts `LOGGER_REDACT_PATHS`: `apiKey`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `botToken`, `TELEGRAM_CHAT_ID`, `headers.authorization`, `text`, `chatId`, and `ownJids` (plus nested `*.` variants for secret keys).
 - AI output parsed by `replyDecisionSchema` (`src/ai/types.ts`) is bounded (`bubbles` ≤ 5 items / ≤ 2000 chars each, `escalationReason` ≤ 500 chars, `newMemories` ≤ 10 items / ≤ 300 chars each).
 - `newMemories` are only persisted when `!isCancelled()` and the contact is still active after `generateReply` completes.
 
@@ -69,9 +70,9 @@ Every change to message routing, takeover/pause logic, batching, media handling,
 | I1 (Allowlist & Non-DM) | `src/channels/whatsapp/client.ts`, `src/core/orchestrator.ts` | `tests/whatsapp-security.test.ts`, `tests/contacts-config.test.ts` | Tests only |
 | I2 (Takeover & Pause) | `src/core/orchestrator.ts`, `src/core/control.ts`, `src/core/human-sender.ts`, `src/channels/whatsapp/client.ts` | `tests/orchestrator.test.ts`, `tests/control.test.ts`, `tests/human-sender.test.ts`, `tests/whatsapp-security.test.ts` | `.agents/skills/verify-formal-takeover-pause/` |
 | I3 (Batching & Bounds) | `src/core/orchestrator.ts`, `src/core/debouncer.ts`, `src/channels/whatsapp/media.ts`, `src/channels/whatsapp/client.ts` | `tests/debouncer.test.ts`, `tests/orchestrator.test.ts`, `tests/quoted-reply.test.ts`, `tests/whatsapp-security.test.ts` | `.agents/skills/verify-formal-batch-serialization/` |
-| I4 (View Once & Escalation) | `src/channels/whatsapp/client.ts`, `src/channels/whatsapp/media.ts`, `src/core/orchestrator.ts` | `tests/view-once.test.ts`, `tests/orchestrator.test.ts`, `tests/gemini-provider.test.ts`, `tests/telegram-notifier.test.ts` | Tests only |
+| I4 (View Once & Escalation) | `src/channels/whatsapp/client.ts`, `src/channels/whatsapp/media.ts`, `src/core/orchestrator.ts` | `tests/view-once.test.ts`, `tests/orchestrator.test.ts`, `tests/gemini-provider.test.ts`, `tests/ai-fallback.test.ts`, `tests/telegram-notifier.test.ts` | Tests only |
 | I5 (Bounded Caches & Paths) | `src/channels/whatsapp/client.ts`, `src/channels/whatsapp/jid.ts`, `src/core/orchestrator.ts`, `src/db/repository.ts` | `tests/security-hardening.test.ts`, `tests/whatsapp-security.test.ts`, `tests/whatsapp-jid.test.ts` | Tests only |
-| I6 (Privacy & Redaction) | `src/config/logger.ts`, `src/ai/types.ts`, `src/ai/prompt-builder.ts`, `src/notifications/telegram.ts` | `tests/security-hardening.test.ts`, `tests/telegram-notifier.test.ts`, `tests/prompt-builder.test.ts` | Tests only |
+| I6 (Privacy & Redaction) | `src/config/logger.ts`, `src/ai/types.ts`, `src/ai/prompt-builder.ts`, `src/notifications/telegram.ts` | `tests/security-hardening.test.ts`, `tests/ai-fallback.test.ts`, `tests/telegram-notifier.test.ts`, `tests/prompt-builder.test.ts` | Tests only |
 | I7 (DB, JID & Live Profile) | `src/db/index.ts`, `src/db/repository.ts`, `src/channels/whatsapp/jid.ts`, `src/core/control.ts`, `src/core/orchestrator.ts` | `tests/db-repository.test.ts`, `tests/whatsapp-jid.test.ts`, `tests/control.test.ts`, `tests/orchestrator.test.ts` | Tests only |
 
 See also [docs/architecture.md](architecture.md), [docs/configuration.md](configuration.md), and [docs/operations.md](operations.md).

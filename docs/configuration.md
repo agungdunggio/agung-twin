@@ -21,6 +21,12 @@ cp .env.example .env
 | `GEMINI_MODEL` | `gemini-3-flash-preview` | No | Primary Gemini model |
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-flash-latest` | No | Comma-separated fallback models used when primary hits `429`/`503`/`404` |
 | `GEMINI_SAFETY_THRESHOLD` | `OFF` | No | Gemini safety filter threshold across core harm categories (`OFF`, `BLOCK_NONE`, `BLOCK_ONLY_HIGH`, `BLOCK_MEDIUM_AND_ABOVE`, `BLOCK_LOW_AND_ABOVE`). Content still blocked by Gemini fail-safes to `escalate`. |
+| `GROQ_API_KEY` | — | No | Optional 100% free Groq API key (no card required) for text-only fallback when Gemini fails (`429`/`503`/network error). Redacted in logs. |
+| `GROQ_MODEL` | `llama-3.3-70b-versatile` | No | Primary Groq fallback model |
+| `GROQ_FALLBACK_MODELS` | `llama-3.1-8b-instant` | No | Comma-separated Groq fallback models |
+| `OPENROUTER_API_KEY` | — | No | Optional 100% free OpenRouter API key (no card required) for secondary text-only fallback. Redacted in logs. |
+| `OPENROUTER_MODEL` | `openrouter/free` | No | Primary OpenRouter fallback model (keep `:free` / `openrouter/free` for `$0` usage) |
+| `OPENROUTER_FALLBACK_MODELS` | `""` | No | Comma-separated OpenRouter fallback models |
 | `DATABASE_URL` | `file:./data/agung-twin.db` | No | libSQL / SQLite connection URL |
 | `WA_AUTH_DIR` | `./data/auth` | No | Directory storing Baileys multi-file WhatsApp session credentials |
 | `PERSONA_PATH` | `./config/persona.md` | No | Path to your persona instructions |
@@ -132,3 +138,13 @@ What the importer (`src/importers/whatsapp-export.ts`) does:
   - `gemini-3-flash-preview`: Strong persona & Indonesian nuance; supports multimodal (images & voice notes).
   - `gemini-3.1-flash-lite`: Very fast, low latency, high stability under free-tier load — ideal as primary for speed or as first fallback.
 - **Free Tier Quotas**: Limits are enforced per Google Cloud project across **RPM** (requests/minute), **TPM** (tokens/minute), and **RPD** (requests/day, resetting midnight Pacific Time). API keys do not expire by time alone unless revoked or the project is disabled. Note that free-tier prompts/outputs may be used by Google for product improvement; switch to a paid tier if you require zero-retention guarantees.
+
+### Optional: 100% Free AI Fallback Chain (`$0` / No Credit Card)
+
+When `GROQ_API_KEY` and/or `OPENROUTER_API_KEY` are set, the bot enables a zero-dependency fallback chain:
+
+`Gemini (primary, text + media)` → `Groq Free Tier (text-only)` → `OpenRouter :free (text-only)`
+
+- **Media safeguard**: Batches containing images or voice notes are **never** routed to text-only fallback providers; if Gemini fails on a media batch, the bot skips text-only fallbacks and escalates safely.
+- **Safety block safeguard**: Content blocked by a provider's safety filter (`SAFETY` / `content_filter`) escalates immediately and is **never** bypassed to another provider.
+- **Cost guarantee**: Keep `OPENROUTER_MODEL=openrouter/free` (or explicit `:free` model IDs) so usage stays `$0` with hard `429` caps. Both `GROQ_API_KEY` and `OPENROUTER_API_KEY` are automatically redacted from logs.

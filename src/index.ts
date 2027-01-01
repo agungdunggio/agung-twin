@@ -1,5 +1,4 @@
-import { HarmBlockThreshold } from '@google/genai';
-import { GeminiProvider } from './ai/gemini-provider.js';
+import { createAIProvider } from './ai/fallback-provider.js';
 import { WhatsAppAdapter } from './channels/whatsapp/client.js';
 import { loadContactsConfig } from './config/contacts.js';
 import { loadEnv } from './config/env.js';
@@ -27,15 +26,7 @@ async function main(): Promise<void> {
 
   const hydratedContactConfigs = await syncContactsOnStartup(repo, contactConfigs);
 
-  const ai = new GeminiProvider({
-    apiKey: env.GEMINI_API_KEY!,
-    model: env.GEMINI_MODEL,
-    fallbackModels: env.GEMINI_FALLBACK_MODELS.split(',')
-      .map((m) => m.trim())
-      .filter(Boolean),
-    safetyThreshold: HarmBlockThreshold[env.GEMINI_SAFETY_THRESHOLD],
-    logger,
-  });
+  const ai = createAIProvider(env, logger);
 
   const control = new ControlService(repo, env.AUTO_PAUSE_MINUTES, env.RESPONSE_MODE);
   const humanSender = new HumanReplySender();
